@@ -98,6 +98,31 @@ describe("openapi.yaml documents GET /api/events's actual rate-limit response", 
   });
 });
 
+describe("openapi.yaml documents GET /api/events's organizer validation", () => {
+  // src/routes/events.ts now rejects a malformed organizer with 400
+  // (fixes #84); the spec still described the old "silently returns []"
+  // behavior.
+  it("no longer claims the organizer param is unvalidated", () => {
+    expect(get(spec, "paths./api/events.get.parameters")).toBeDefined();
+    const params = spec.paths as Record<string, Record<string, unknown>>;
+    const organizerParam = (
+      (params["/api/events"] as Record<string, unknown>).get as Record<
+        string,
+        unknown
+      >
+    ).parameters as Array<Record<string, unknown>>;
+    const organizer = organizerParam.find((p) => p.name === "organizer");
+    expect(organizer?.description).not.toMatch(/not validated/i);
+    expect(organizer?.description).not.toMatch(/returns an empty array rather than an error/i);
+  });
+
+  it("documents the 400 response for a malformed organizer", () => {
+    expect(
+      get(spec, "paths./api/events.get.responses.400.content.application/json.example.error")
+    ).toBe("Invalid organizer address");
+  });
+});
+
 describe("openapi.yaml files the expired-timestamp example under verifyOrganizer's real status code", () => {
   it("verifyOrganizer actually returns 401, not 403, for an expired timestamp", async () => {
     // The check happens before any contract lookup, so no service mocking

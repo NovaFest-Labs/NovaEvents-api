@@ -123,9 +123,8 @@ paths:
           required: false
           description: |
             Filters to events whose organizer address exactly matches this
-            value. Not validated as a well-formed Stellar address: a
-            malformed value simply matches no event and returns an empty
-            array rather than an error.
+            value. Must be a well-formed Stellar address; a malformed value
+            returns 400 rather than an empty array.
           schema:
             type: string
       responses:
@@ -137,6 +136,14 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Event"
+        "400":
+          description: The organizer query parameter is not a well-formed Stellar address
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: Invalid organizer address
         "429":
           description: |
             Too many requests to this endpoint. It has its own, stricter
