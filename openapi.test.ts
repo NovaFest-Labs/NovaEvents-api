@@ -123,6 +123,19 @@ describe("openapi.yaml documents GET /api/events's organizer validation", () => 
   });
 });
 
+describe("openapi.yaml documents POST /api/events/{id}/image's 404 response", () => {
+  // verifyOrganizer (src/middleware/verifyOrganizer.ts) looks up the event's
+  // organizer before the upload even starts, and throws EventNotFoundError
+  // for a nonexistent event id — which errorHandler.ts turns into a real
+  // 404. imageService's own getEventById call is a second line of defense
+  // for the same case. The spec never documented either path.
+  it("has a 404 response, like the sibling notify endpoint does", () => {
+    expect(
+      get(spec, "paths./api/events/{id}/image.post.responses.404")
+    ).toBeDefined();
+  });
+});
+
 describe("openapi.yaml files the expired-timestamp example under verifyOrganizer's real status code", () => {
   it("verifyOrganizer actually returns 401, not 403, for an expired timestamp", async () => {
     // The check happens before any contract lookup, so no service mocking

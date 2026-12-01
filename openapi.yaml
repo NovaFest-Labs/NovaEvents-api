@@ -622,6 +622,12 @@ paths:
                   summary: Invalid signature
                   value:
                     error: "Invalid organizer signature."
+        "404":
+          description: Event not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           $ref: "#/components/responses/InternalError"
 
