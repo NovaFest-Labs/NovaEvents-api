@@ -64,3 +64,7 @@ export function stopIndexer(): void {
     intervalHandle = null;
   }
 }
+
+export function isIndexerRunning(): boolean {
+  return intervalHandle !== null;
+}

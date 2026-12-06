@@ -18,7 +18,7 @@ import { setupGracefulShutdown } from "./gracefulShutdown";
 import { resolveTrustProxy } from "./lib/trustProxy";
 
 // start indexer if enabled
-import { startIndexer } from "./services/indexer";
+import { startIndexer, stopIndexer } from "./services/indexer";
 
 const REQUIRED_ENV = [
   "STELLAR_RPC_URL",
@@ -93,6 +93,7 @@ setupGracefulShutdown({
   server,
   app,
   timeoutMs: Number(process.env.SHUTDOWN_TIMEOUT_MS) || 30_000,
+  onShutdown: stopIndexer,
 });
 
 server.listen(PORT, () => {

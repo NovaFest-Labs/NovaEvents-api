@@ -7,7 +7,7 @@ vi.mock("../lib/logger", () => ({ logger: { error: vi.fn(), info: vi.fn() } }));
 import { simulateContractCall } from "../lib/stellar";
 import { getDb } from "../lib/db";
 import { logger } from "../lib/logger";
-import { runIndexOnce, startIndexer, stopIndexer } from "./indexer";
+import { runIndexOnce, startIndexer, stopIndexer, isIndexerRunning } from "./indexer";
 
 const mockSimulateContractCall = vi.mocked(simulateContractCall);
 const mockGetDb = vi.mocked(getDb);
@@ -116,5 +116,15 @@ describe("startIndexer", () => {
     startIndexer();
 
     expect(mockLoggerInfo).toHaveBeenCalledOnce();
+  });
+
+  it("reports isIndexerRunning() correctly across start/stop", () => {
+    expect(isIndexerRunning()).toBe(false);
+
+    startIndexer();
+    expect(isIndexerRunning()).toBe(true);
+
+    stopIndexer();
+    expect(isIndexerRunning()).toBe(false);
   });
 });
