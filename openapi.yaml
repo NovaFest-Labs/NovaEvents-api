@@ -135,7 +135,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/Event"
+                  $ref: "#/components/schemas/EventSummary"
         "400":
           description: The organizer query parameter is not a well-formed Stellar address
           content:
@@ -182,7 +182,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Event"
+                $ref: "#/components/schemas/EventDetail"
         "400":
           $ref: "#/components/responses/InvalidEventId"
         "500":
@@ -725,10 +725,11 @@ components:
           description: NovaEvents contract address on Stellar
           example: CABTSQOXHOOAFFWBPDIXAPAL7KKV76WFL3WLGBUH6SLJ7R2BO5YNWKFU
 
-    Event:
+    EventSummary:
       type: object
       description: |
-        On-chain event record. Numeric fields that exceed JavaScript's safe
+        Summary view returned by the events list (toEventSummary in
+        src/routes/events.ts). Numeric fields that exceed JavaScript's safe
         integer range (e.g. USDC amounts in stroops) are serialized as strings.
       properties:
         id:
@@ -737,25 +738,111 @@ components:
         name:
           type: string
           example: "Stellar Summit 2025"
+        venue:
+          type: string
+          example: "San Francisco, CA"
+        date:
+          type: string
+          format: date-time
+          description: |
+            Event start date as an ISO 8601 string, or absent if the
+            on-chain date is too far in the future for JavaScript's Date
+            to represent.
+          example: "2025-06-29T16:36:07.000Z"
+        funding_goal:
+          type: string
+          description: Funding goal in USDC stroops (string)
+          example: "500000000000"
+        current_balance:
+          type: string
+          description: Current balance in USDC stroops (string)
+          example: "125000000000"
+        tier_count:
+          type: integer
+          example: 3
+        tickets_sold:
+          type: integer
+          description: Total tickets sold across all tiers
+          example: 40
         organizer:
           type: string
           description: Organizer's Stellar public key
           example: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+      additionalProperties: true
+
+    EventDetail:
+      type: object
+      description: |
+        Detail view returned by GET /api/events/{id} (toEventDetail in
+        src/routes/events.ts).
+      properties:
+        id:
+          type: integer
+          example: 42
+        name:
+          type: string
+          example: "Stellar Summit 2025"
         description:
           type: string
           example: "Annual Stellar developer conference"
-        location:
+        venue:
           type: string
           example: "San Francisco, CA"
         date:
-          type: integer
-          description: Event start date as a Unix timestamp (seconds)
-          example: 1751234567
+          type: string
+          format: date-time
+          example: "2025-06-29T16:36:07.000Z"
+        organizer_address:
+          type: string
+          description: Organizer's Stellar public key
+          example: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+        funding_goal:
+          type: string
+          description: Funding goal in USDC stroops (string)
+          example: "500000000000"
+        current_balance:
+          type: string
+          description: Current balance in USDC stroops (string)
+          example: "125000000000"
+        status:
+          type: string
+          example: Active
         image_url:
           type: string
           format: uri
           nullable: true
           example: "https://cdn.example.com/events/42/cover.jpg"
+        tiers:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                example: "0"
+              name:
+                type: string
+                example: "General"
+              price:
+                type: string
+                example: "50000000"
+              supply_cap:
+                type: integer
+                example: 100
+              tickets_sold:
+                type: integer
+                example: 40
+        sponsorships:
+          type: array
+          items:
+            type: object
+            properties:
+              sponsor_address:
+                type: string
+                example: GSPONSOR1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF
+              amount:
+                type: string
+                example: "1000000"
       additionalProperties: true
 
     OrganizerResponse:

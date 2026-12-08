@@ -20,6 +20,30 @@ import { verifyOrganizer } from "./src/middleware/verifyOrganizer";
 import { getAdmin } from "./src/services/adminService";
 import { simulateContractCall } from "./src/lib/stellar";
 
+vi.mock("./src/services/eventsService", () => ({
+  getAllEvents: vi.fn(),
+  getEventById: vi.fn(),
+  getTiersByEventId: vi.fn(),
+  getSponsorshipsByEventId: vi.fn(),
+  getEventOrganizerById: vi.fn(),
+  getEventStatusById: vi.fn(),
+  getTicketCountByEventId: vi.fn(),
+  getTicketById: vi.fn(),
+  getPayoutsByEventId: vi.fn(),
+  getSponsorShare: vi.fn(),
+  EventsUnavailableError: class EventsUnavailableError extends Error {},
+}));
+vi.mock("./src/services/notificationService", () => ({
+  sendTicketPurchaseConfirmation: vi.fn(),
+}));
+import {
+  getAllEvents,
+  getEventById,
+  getTiersByEventId,
+  getSponsorshipsByEventId,
+} from "./src/services/eventsService";
+import eventsRouter from "./src/routes/events";
+
 const spec = parse(fs.readFileSync(path.join(__dirname, "openapi.yaml"), "utf-8")) as Record<
   string,
   unknown
@@ -79,6 +103,65 @@ describe("openapi.yaml documents GET /api/admin's actual response shape", () => 
     expect(get(spec, "paths./api/admin.get.responses.200.content.application/json.schema.properties.admin.type")).toBe(
       "string"
     );
+  });
+});
+
+describe("openapi.yaml's Event schema matches what GET /api/events and GET /api/events/{id} actually return", () => {
+  function buildApp() {
+    const app = express();
+    app.use("/api/events", eventsRouter);
+    return app;
+  }
+
+  const RAW_EVENT = {
+    id: 42,
+    name: "Stellar Summit 2025",
+    description: "Annual Stellar developer conference",
+    venue: "San Francisco, CA",
+    date_unix: 1751234567,
+    funding_goal: 500000000000n,
+    balance: 125000000000n,
+    organizer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    status: ["Active"],
+    image_url: "https://cdn.example.com/events/42/cover.jpg",
+    tiers: [{ name: "General", price: 50000000n, supply_cap: 100, tickets_sold: 40 }],
+  };
+
+  it("GET /api/events returns date as an ISO string, not the integer the spec claims", async () => {
+    vi.mocked(getAllEvents).mockResolvedValue([RAW_EVENT]);
+
+    const res = await request(buildApp()).get("/api/events");
+
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(typeof res.body[0].date).toBe("string");
+    expect(get(spec, "components.schemas.EventSummary.properties.date.type")).toBe("string");
+  });
+
+  it("GET /api/events returns venue, not the spec's 'location' field", async () => {
+    vi.mocked(getAllEvents).mockResolvedValue([RAW_EVENT]);
+
+    const res = await request(buildApp()).get("/api/events");
+
+    expect(res.body[0].venue).toBe("San Francisco, CA");
+    expect(get(spec, "components.schemas.EventSummary.properties.location")).toBeUndefined();
+    expect(get(spec, "components.schemas.EventSummary.properties.venue")).toBeDefined();
+  });
+
+  it("GET /api/events/{id} returns organizer_address, not the spec's 'organizer' field", async () => {
+    vi.mocked(getEventById).mockResolvedValue(RAW_EVENT);
+    vi.mocked(getTiersByEventId).mockResolvedValue(RAW_EVENT.tiers);
+    vi.mocked(getSponsorshipsByEventId).mockResolvedValue([
+      { sponsor: "GSPONSOR1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF", amount: 1000000n },
+    ]);
+
+    const res = await request(buildApp()).get("/api/events/42");
+
+    expect(res.body.organizer_address).toBe(RAW_EVENT.organizer);
+    expect(res.body.organizer).toBeUndefined();
+    expect(
+      get(spec, "components.schemas.EventDetail.properties.organizer_address")
+    ).toBeDefined();
+    expect(get(spec, "components.schemas.EventDetail.properties.organizer")).toBeUndefined();
   });
 });
 
