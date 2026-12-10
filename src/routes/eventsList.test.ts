@@ -107,4 +107,65 @@ describe("GET /api/events", () => {
 
     expect(res.status).toBe(400);
   });
+
+  it("includes status in the summary view", async () => {
+    mockGetAllEvents.mockResolvedValue([
+      { id: 0, name: "Active Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Active"], tiers: [] },
+    ]);
+
+    const res = await request(buildApp()).get("/api/events");
+
+    expect(res.body[0].status).toBe("Active");
+  });
+
+  it("filters to only events matching the status query param", async () => {
+    mockGetAllEvents.mockResolvedValue([
+      { id: 0, name: "Active Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Active"], tiers: [] },
+      { id: 1, name: "Ended Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Ended"], tiers: [] },
+      { id: 2, name: "Cancelled Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Cancelled"], tiers: [] },
+    ]);
+
+    const res = await request(buildApp()).get("/api/events?status=Ended");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0].name).toBe("Ended Event");
+  });
+
+  it("matches the status query param case-insensitively", async () => {
+    mockGetAllEvents.mockResolvedValue([
+      { id: 0, name: "Active Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Active"], tiers: [] },
+    ]);
+
+    const res = await request(buildApp()).get("/api/events?status=active");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+  });
+
+  it("returns 400 for a status value that isn't one of Active, Ended, Cancelled", async () => {
+    const res = await request(buildApp()).get("/api/events?status=Deleted");
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "Invalid status: must be one of Active, Ended, Cancelled" });
+    expect(mockGetAllEvents).not.toHaveBeenCalled();
+  });
+
+  it("combines status and organizer filters", async () => {
+    const ORG1 = "GCVCPLU7JBIOIDZARACNU27LETDUJF4V4HN3KCFYE7T6KHD7SKF7IT5B";
+    const ORG2 = "GBWMCCC3NHSKLAOJDBKKYW7SSH2PFTTNVFKWKH6BDLSZRA4ZBXVQBBK";
+    mockGetAllEvents.mockResolvedValue([
+      { id: 0, name: "Match", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: ORG1, status: ["Active"], tiers: [] },
+      { id: 1, name: "Wrong organizer", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: ORG2, status: ["Active"], tiers: [] },
+      { id: 2, name: "Wrong status", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: ORG1, status: ["Ended"], tiers: [] },
+    ]);
+
+    const res = await request(buildApp()).get(
+      `/api/events?status=Active&organizer=${ORG1}`
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0].name).toBe("Match");
+  });
 });

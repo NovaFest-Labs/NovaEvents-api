@@ -127,6 +127,16 @@ paths:
             returns 400 rather than an empty array.
           schema:
             type: string
+        - name: status
+          in: query
+          required: false
+          description: |
+            Filters to events with this status (case-insensitive). Must be
+            one of Active, Ended, Cancelled; any other value returns 400.
+            Combines with `organizer` (both filters apply together).
+          schema:
+            type: string
+            enum: [Active, Ended, Cancelled]
       responses:
         "200":
           description: Array of events
@@ -137,13 +147,20 @@ paths:
                 items:
                   $ref: "#/components/schemas/EventSummary"
         "400":
-          description: The organizer query parameter is not a well-formed Stellar address
+          description: The organizer or status query parameter is invalid
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-              example:
-                error: Invalid organizer address
+              examples:
+                invalidOrganizer:
+                  summary: Malformed organizer address
+                  value:
+                    error: Invalid organizer address
+                invalidStatus:
+                  summary: Status not one of Active, Ended, Cancelled
+                  value:
+                    error: "Invalid status: must be one of Active, Ended, Cancelled"
         "429":
           description: |
             Too many requests to this endpoint. It has its own, stricter
@@ -768,6 +785,10 @@ components:
           type: string
           description: Organizer's Stellar public key
           example: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+        status:
+          type: string
+          enum: [Active, Ended, Cancelled]
+          example: Active
       additionalProperties: true
 
     EventDetail:

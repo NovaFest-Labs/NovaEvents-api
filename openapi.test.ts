@@ -163,6 +163,32 @@ describe("openapi.yaml's Event schema matches what GET /api/events and GET /api/
     ).toBeDefined();
     expect(get(spec, "components.schemas.EventDetail.properties.organizer")).toBeUndefined();
   });
+
+  it("GET /api/events includes status, and the spec documents the status query param", async () => {
+    vi.mocked(getAllEvents).mockResolvedValue([RAW_EVENT]);
+
+    const res = await request(buildApp()).get("/api/events");
+
+    expect(res.body[0].status).toBe("Active");
+    expect(get(spec, "components.schemas.EventSummary.properties.status")).toBeDefined();
+
+    const params = (
+      (
+        (spec.paths as Record<string, Record<string, unknown>>)["/api/events"].get as Record<
+          string,
+          unknown
+        >
+      ).parameters as Array<Record<string, unknown>>
+    );
+    expect(params.find((p) => p.name === "status")).toBeDefined();
+  });
+
+  it("GET /api/events?status= rejects anything not Active/Ended/Cancelled, documented as a 400", async () => {
+    const res = await request(buildApp()).get("/api/events?status=Deleted");
+
+    expect(res.status).toBe(400);
+    expect(get(spec, "paths./api/events.get.responses.400")).toBeDefined();
+  });
 });
 
 describe("openapi.yaml documents GET /api/events's actual rate-limit response", () => {
@@ -201,7 +227,10 @@ describe("openapi.yaml documents GET /api/events's organizer validation", () => 
 
   it("documents the 400 response for a malformed organizer", () => {
     expect(
-      get(spec, "paths./api/events.get.responses.400.content.application/json.example.error")
+      get(
+        spec,
+        "paths./api/events.get.responses.400.content.application/json.examples.invalidOrganizer.value.error"
+      )
     ).toBe("Invalid organizer address");
   });
 });

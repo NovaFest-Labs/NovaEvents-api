@@ -27,6 +27,9 @@ import { logger } from "../lib/logger";
 
 const router = Router();
 
+/** Mirrors the contract's EventStatus enum (src/lib.rs). */
+const VALID_EVENT_STATUSES = ["Active", "Ended", "Cancelled"] as const;
+
 router.get("/", eventsListLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const organizer =
@@ -35,10 +38,24 @@ router.get("/", eventsListLimiter, async (req: Request, res: Response, next: Nex
       res.status(400).json({ error: "Invalid organizer address" });
       return;
     }
+    const statusQuery =
+      typeof req.query.status === "string" ? req.query.status : undefined;
+    const status = statusQuery
+      ? VALID_EVENT_STATUSES.find((s) => s.toLowerCase() === statusQuery.toLowerCase())
+      : undefined;
+    if (statusQuery !== undefined && status === undefined) {
+      res.status(400).json({
+        error: `Invalid status: must be one of ${VALID_EVENT_STATUSES.join(", ")}`,
+      });
+      return;
+    }
     const events = await getAllEvents();
-    const filtered = organizer
-      ? events.filter((e) => (e as Record<string, unknown>).organizer === organizer)
-      : events;
+    const filtered = events.filter((raw) => {
+      const e = raw as Record<string, unknown>;
+      if (organizer !== undefined && e.organizer !== organizer) return false;
+      if (status !== undefined && normalizeStatus(e.status) !== status) return false;
+      return true;
+    });
     res.json(serializeBigInt(filtered.map(toEventSummary)));
   } catch (err) {
     if (err instanceof EventsUnavailableError) {
@@ -327,6 +344,7 @@ function toEventSummary(raw: unknown): Record<string, unknown> {
     tier_count: tiers.length,
     tickets_sold: tiers.reduce((sum, t) => sum + (t.tickets_sold ?? 0), 0),
     organizer: event.organizer,
+    status: normalizeStatus(event.status),
   };
 }
 
