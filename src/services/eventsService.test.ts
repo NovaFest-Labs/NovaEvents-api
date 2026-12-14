@@ -12,6 +12,7 @@ import {
   getPayoutsByEventId,
   getSponsorShare,
   getAllEvents,
+  getEventSummaryById,
   EventNotFoundError,
   TicketNotFoundError,
   EventsUnavailableError,
@@ -437,5 +438,43 @@ describe("getSponsorShare", () => {
       InvalidSponsorAddressError
     );
     expect(simulateContractCall).not.toHaveBeenCalled();
+  });
+});
+
+describe("getEventSummaryById", () => {
+  beforeEach(() => {
+    vi.mocked(simulateContractCall).mockReset();
+    vi.mocked(getEventImageUrl).mockReset();
+  });
+
+  it("returns the contract's financial summary for the event", async () => {
+    const fakeSummary = {
+      ticket_revenue: 100n,
+      sponsorship_total: 50n,
+      total_collected: 150n,
+      total_paid_out: 0n,
+      balance: 150n,
+      refunded_total: 0n,
+      royalty_total: 0n,
+    };
+    vi.mocked(simulateContractCall).mockResolvedValue(fakeSummary);
+
+    const result = await getEventSummaryById(0);
+
+    expect(result).toEqual(fakeSummary);
+    expect(simulateContractCall).toHaveBeenCalledWith("get_event_summary", expect.anything());
+  });
+
+  it("throws EventNotFoundError when the event does not exist", async () => {
+    vi.mocked(simulateContractCall).mockRejectedValue(new Error("event not found"));
+
+    await expect(getEventSummaryById(999)).rejects.toBeInstanceOf(EventNotFoundError);
+  });
+
+  it("rethrows unrelated errors instead of swallowing them", async () => {
+    const rpcFailure = new Error("RPC request timed out");
+    vi.mocked(simulateContractCall).mockRejectedValue(rpcFailure);
+
+    await expect(getEventSummaryById(0)).rejects.toBe(rpcFailure);
   });
 });

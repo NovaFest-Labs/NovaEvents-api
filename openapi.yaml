@@ -331,6 +331,35 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/events/{id}/summary:
+    parameters:
+      - $ref: "#/components/parameters/EventId"
+    get:
+      tags: [events]
+      summary: Get an event's audited financial summary
+      description: |
+        Returns the contract's financial audit view for the event: revenue,
+        payouts, refunds, and royalties. The contract guarantees
+        `total_collected == total_paid_out + refunded_total + balance`.
+      operationId: getEventSummary
+      responses:
+        "200":
+          description: Event financial summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventFinancialSummary"
+        "400":
+          $ref: "#/components/responses/InvalidEventId"
+        "404":
+          description: Event not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/events/{id}/sponsors/{address}/share:
     parameters:
       - $ref: "#/components/parameters/EventId"
@@ -741,6 +770,37 @@ components:
           type: string
           description: NovaEvents contract address on Stellar
           example: CABTSQOXHOOAFFWBPDIXAPAL7KKV76WFL3WLGBUH6SLJ7R2BO5YNWKFU
+
+    EventFinancialSummary:
+      type: object
+      description: |
+        Audited financial view of an event, from the contract's
+        get_event_summary. All amounts are in USDC stroops, serialized as
+        strings. Guarantees total_collected == total_paid_out +
+        refunded_total + balance; royalty_total is tracked separately since
+        resale royalties are paid peer-to-peer and never touch the balance.
+      properties:
+        ticket_revenue:
+          type: string
+          example: "100000000"
+        sponsorship_total:
+          type: string
+          example: "50000000"
+        total_collected:
+          type: string
+          example: "150000000"
+        total_paid_out:
+          type: string
+          example: "0"
+        balance:
+          type: string
+          example: "150000000"
+        refunded_total:
+          type: string
+          example: "0"
+        royalty_total:
+          type: string
+          example: "0"
 
     EventSummary:
       type: object

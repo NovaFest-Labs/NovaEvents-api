@@ -31,6 +31,7 @@ vi.mock("./src/services/eventsService", () => ({
   getTicketById: vi.fn(),
   getPayoutsByEventId: vi.fn(),
   getSponsorShare: vi.fn(),
+  getEventSummaryById: vi.fn(),
   EventsUnavailableError: class EventsUnavailableError extends Error {},
 }));
 vi.mock("./src/services/notificationService", () => ({

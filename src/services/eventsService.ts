@@ -105,6 +105,18 @@ export async function getTicketById(eventId: number, ticketId: number): Promise<
   }
 }
 
+/** Returns the contract's audited financial summary for an event. */
+export async function getEventSummaryById(eventId: number): Promise<unknown> {
+  try {
+    return await simulateContractCall("get_event_summary", xdr.ScVal.scvU32(eventId));
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("event not found")) {
+      throw new EventNotFoundError(eventId);
+    }
+    throw err;
+  }
+}
+
 export async function getAllEvents(): Promise<Array<Record<string, unknown>>> {
   try {
     const count = (await simulateContractCall("event_count")) as number;

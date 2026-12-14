@@ -15,6 +15,7 @@ import {
   getSponsorshipsByEventId,
   getPayoutsByEventId,
   getSponsorShare,
+  getEventSummaryById,
   getAllEvents,
   EventsUnavailableError,
 } from "../services/eventsService";
@@ -173,6 +174,20 @@ router.get(
       const id = Number(req.params.id);
       const payouts = await getPayoutsByEventId(id);
       res.json(serializeBigInt(payouts));
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
+  "/:id/summary",
+  validateEventId,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = Number(req.params.id);
+      const summary = await getEventSummaryById(id);
+      res.json(serializeBigInt(summary));
     } catch (err) {
       next(err);
     }
