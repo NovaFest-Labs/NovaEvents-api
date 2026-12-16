@@ -41,6 +41,9 @@ const INDEX_STALE_MS =
   Number(process.env.INDEX_STALE_MS) ||
   3 * (Number(process.env.INDEX_SYNC_INTERVAL_MS) || 30_000);
 
+const EVENTS_DEFAULT_LIMIT = 20;
+const EVENTS_MAX_LIMIT = 100;
+
 router.get("/", eventsListLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const organizer =
@@ -59,6 +62,44 @@ router.get("/", eventsListLimiter, async (req: Request, res: Response, next: Nex
         error: `Invalid status: must be one of ${VALID_EVENT_STATUSES.join(", ")}`,
       });
       return;
+    }
+
+    // --- #92: limit/offset pagination ---
+    const limitRaw = req.query.limit;
+    const offsetRaw = req.query.offset;
+
+    let limit = EVENTS_DEFAULT_LIMIT;
+    let offset = 0;
+
+    if (limitRaw !== undefined) {
+      if (typeof limitRaw !== "string" || !/^\d+$/.test(limitRaw)) {
+        res.status(400).json({ error: "limit must be a non-negative integer" });
+        return;
+      }
+      limit = Number(limitRaw);
+      if (limit > EVENTS_MAX_LIMIT) {
+        res.status(400).json({ error: `limit must not exceed ${EVENTS_MAX_LIMIT}` });
+        return;
+      }
+    }
+
+    if (offsetRaw !== undefined) {
+      if (typeof offsetRaw !== "string" || !/^\d+$/.test(offsetRaw)) {
+        res.status(400).json({ error: "offset must be a non-negative integer" });
+        return;
+      }
+      offset = Number(offsetRaw);
+    }
+
+    // --- #93: updated_since cursor ---
+    const updatedSinceRaw = req.query.updated_since;
+    let updatedSince: number | undefined;
+    if (updatedSinceRaw !== undefined) {
+      if (typeof updatedSinceRaw !== "string" || !/^\d+$/.test(updatedSinceRaw)) {
+        res.status(400).json({ error: "updated_since must be a valid non-negative integer Unix millisecond timestamp" });
+        return;
+      }
+      updatedSince = Number(updatedSinceRaw);
     }
 
     // Try to serve from the SQLite index; fall back to live RPC if the index
@@ -82,7 +123,17 @@ router.get("/", eventsListLimiter, async (req: Request, res: Response, next: Nex
         events = await getAllEvents();
       } else {
         // SQL already applied the filters, no JS filter needed below
-        res.json(serializeBigInt(indexedEvents.map(toEventSummary)));
+        // TODO: switch to indexed-cache updated_at filtering once cache read path is wired through
+        let summaries = indexedEvents.map(toEventSummary);
+        if (updatedSince !== undefined) {
+          summaries = summaries.filter((e) => {
+            const ua = (e as Record<string, unknown>).updated_at;
+            return typeof ua === "number" && ua > updatedSince!;
+          });
+        }
+        const total = summaries.length;
+        const page = summaries.slice(offset, offset + limit);
+        res.json(serializeBigInt({ events: page, total }));
         return;
       }
     } catch {
@@ -96,7 +147,20 @@ router.get("/", eventsListLimiter, async (req: Request, res: Response, next: Nex
       if (status !== undefined && normalizeStatus(e.status) !== status) return false;
       return true;
     });
-    res.json(serializeBigInt(filtered.map(toEventSummary)));
+
+    // #93: updated_since filter against getAllEvents() path
+    // TODO: switch to events_index.updated_at once the indexed-cache read path exists
+    const afterCursor = updatedSince !== undefined
+      ? filtered.filter((e) => {
+          const ua = (e as Record<string, unknown>).updated_at;
+          return typeof ua === "number" && ua > updatedSince!;
+        })
+      : filtered;
+
+    const summaries = afterCursor.map(toEventSummary);
+    const total = summaries.length;
+    const page = summaries.slice(offset, offset + limit);
+    res.json(serializeBigInt({ events: page, total }));
   } catch (err) {
     if (err instanceof EventsUnavailableError) {
       // err.message embeds the raw RPC failure, so log it rather than return it.

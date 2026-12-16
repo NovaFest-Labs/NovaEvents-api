@@ -1,6 +1,9 @@
 /**
  * Tests for GET /api/events, mounted on a minimal Express app so they stay
  * hermetic: no RPC, DB, or env-var setup required.
+ *
+ * Response shape (issues #92 / #93):
+ *   { events: EventSummary[], total: number }
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import express from "express";
@@ -87,9 +90,10 @@ describe("GET /api/events", () => {
     const res = await request(buildApp()).get("/api/events");
 
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(2);
-    expect(res.body[0].date).toBe("2027-01-15T08:00:00.000Z");
-    expect(res.body[1].date).toBeUndefined();
+    expect(res.body.events).toHaveLength(2);
+    expect(res.body.total).toBe(2);
+    expect(res.body.events[0].date).toBe("2027-01-15T08:00:00.000Z");
+    expect(res.body.events[1].date).toBeUndefined();
   });
 
   it("returns 200 and the filtered list for a valid organizer address", async () => {
@@ -99,7 +103,8 @@ describe("GET /api/events", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([]);
+    expect(res.body.events).toEqual([]);
+    expect(res.body.total).toBe(0);
   });
 
   it("returns 400 for a malformed organizer address instead of silently returning []", async () => {
@@ -126,7 +131,7 @@ describe("GET /api/events", () => {
 
     const res = await request(buildApp()).get("/api/events");
 
-    expect(res.body[0].status).toBe("Active");
+    expect(res.body.events[0].status).toBe("Active");
   });
 
   it("filters to only events matching the status query param", async () => {
@@ -140,8 +145,9 @@ describe("GET /api/events", () => {
     const res = await request(buildApp()).get("/api/events?status=Ended");
 
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(1);
-    expect(res.body[0].name).toBe("Ended Event");
+    expect(res.body.events).toHaveLength(1);
+    expect(res.body.total).toBe(1);
+    expect(res.body.events[0].name).toBe("Ended Event");
   });
 
   it("matches the status query param case-insensitively", async () => {
@@ -153,7 +159,7 @@ describe("GET /api/events", () => {
     const res = await request(buildApp()).get("/api/events?status=active");
 
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(1);
+    expect(res.body.events).toHaveLength(1);
   });
 
   it("returns 400 for a status value that isn't one of Active, Ended, Cancelled", async () => {
@@ -179,8 +185,9 @@ describe("GET /api/events", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(1);
-    expect(res.body[0].name).toBe("Match");
+    expect(res.body.events).toHaveLength(1);
+    expect(res.body.total).toBe(1);
+    expect(res.body.events[0].name).toBe("Match");
   });
 });
 
@@ -201,8 +208,8 @@ describe("GET /api/events — indexed cache (issue #88)", () => {
     const res = await request(app).get("/api/events");
 
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(1);
-    expect(res.body[0].name).toBe("Cached Event");
+    expect(res.body.events).toHaveLength(1);
+    expect(res.body.events[0].name).toBe("Cached Event");
     // Live service must not have been called — we served from cache
     expect(mockGetAllEvents).not.toHaveBeenCalled();
   });
@@ -220,8 +227,8 @@ describe("GET /api/events — indexed cache (issue #88)", () => {
     const res = await request(app).get("/api/events");
 
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(1);
-    expect(res.body[0].name).toBe("Live Event");
+    expect(res.body.events).toHaveLength(1);
+    expect(res.body.events[0].name).toBe("Live Event");
     expect(mockGetAllEvents).toHaveBeenCalledOnce();
   });
 
@@ -247,5 +254,174 @@ describe("GET /api/events — indexed cache (issue #88)", () => {
 
     expect(res.status).toBe(200);
     expect(mockGetAllEvents).toHaveBeenCalledOnce();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue #92 — limit/offset pagination
+// ---------------------------------------------------------------------------
+describe("GET /api/events — pagination (issue #92)", () => {
+  function makeEvents(count: number) {
+    return Array.from({ length: count }, (_, i) => ({
+      id: i,
+      name: `Event ${i}`,
+      venue: "Hall",
+      date_unix: 1_800_000_000n,
+      funding_goal: 100n,
+      balance: 0n,
+      organizer: "GORG",
+      status: ["Active"],
+      tiers: [],
+    }));
+  }
+
+  beforeEach(() => {
+    mockGetAllEvents.mockReset();
+    mockGetIndexedEvents.mockReset();
+  });
+
+  it("returns default page size (20) and total when no limit is given", async () => {
+    mockGetIndexedEvents.mockReturnValue({ events: makeEvents(25), newestUpdatedAt: Date.now() });
+
+    const res = await request(buildApp()).get("/api/events");
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(25);
+    expect(res.body.events).toHaveLength(20);
+  });
+
+  it("respects a custom limit", async () => {
+    mockGetIndexedEvents.mockReturnValue({ events: makeEvents(10), newestUpdatedAt: Date.now() });
+
+    const res = await request(buildApp()).get("/api/events?limit=5");
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(10);
+    expect(res.body.events).toHaveLength(5);
+  });
+
+  it("respects offset to return the next page", async () => {
+    mockGetIndexedEvents.mockReturnValue({ events: makeEvents(10), newestUpdatedAt: Date.now() });
+
+    const res = await request(buildApp()).get("/api/events?limit=4&offset=6");
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(10);
+    expect(res.body.events).toHaveLength(4);
+    expect(res.body.events[0].id).toBe(6);
+  });
+
+  it("returns an empty events array when offset exceeds total", async () => {
+    mockGetIndexedEvents.mockReturnValue({ events: makeEvents(3), newestUpdatedAt: Date.now() });
+
+    const res = await request(buildApp()).get("/api/events?offset=100");
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(3);
+    expect(res.body.events).toHaveLength(0);
+  });
+
+  it("rejects limit=0 (wait — 0 is a valid non-negative integer, should return empty page)", async () => {
+    mockGetIndexedEvents.mockReturnValue({ events: makeEvents(5), newestUpdatedAt: Date.now() });
+
+    const res = await request(buildApp()).get("/api/events?limit=0");
+
+    expect(res.status).toBe(200);
+    expect(res.body.events).toHaveLength(0);
+    expect(res.body.total).toBe(5);
+  });
+
+  it("rejects limit greater than 100", async () => {
+    const res = await request(buildApp()).get("/api/events?limit=101");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/100/);
+  });
+
+  it("rejects a non-integer limit", async () => {
+    const res = await request(buildApp()).get("/api/events?limit=abc");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/non-negative integer/);
+  });
+
+  it("rejects a float limit", async () => {
+    const res = await request(buildApp()).get("/api/events?limit=2.5");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/non-negative integer/);
+  });
+
+  it("rejects a non-integer offset", async () => {
+    const res = await request(buildApp()).get("/api/events?offset=bad");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/non-negative integer/);
+  });
+
+  it("rejects a negative offset expressed as a string with minus sign", async () => {
+    const res = await request(buildApp()).get("/api/events?offset=-1");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/non-negative integer/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue #93 — updated_since cursor
+// ---------------------------------------------------------------------------
+describe("GET /api/events — updated_since cursor (issue #93)", () => {
+  beforeEach(() => {
+    mockGetAllEvents.mockReset();
+    mockGetIndexedEvents.mockReset();
+  });
+
+  it("returns only events whose updated_at is greater than updated_since", async () => {
+    const events = [
+      { id: 0, name: "Old Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Active"], tiers: [], updated_at: 1000 },
+      { id: 1, name: "New Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Active"], tiers: [], updated_at: 3000 },
+      { id: 2, name: "Newer Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Active"], tiers: [], updated_at: 5000 },
+    ];
+    mockGetIndexedEvents.mockReturnValue({ events, newestUpdatedAt: Date.now() });
+
+    const res = await request(buildApp()).get("/api/events?updated_since=2000");
+
+    expect(res.status).toBe(200);
+    expect(res.body.events).toHaveLength(2);
+    expect(res.body.total).toBe(2);
+    expect(res.body.events.map((e: { id: number }) => e.id)).toEqual([1, 2]);
+  });
+
+  it("returns all events when updated_since=0", async () => {
+    const events = [
+      { id: 0, name: "Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Active"], tiers: [], updated_at: 500 },
+    ];
+    mockGetIndexedEvents.mockReturnValue({ events, newestUpdatedAt: Date.now() });
+
+    const res = await request(buildApp()).get("/api/events?updated_since=0");
+
+    expect(res.status).toBe(200);
+    expect(res.body.events).toHaveLength(1);
+  });
+
+  it("returns 400 for a non-integer updated_since", async () => {
+    const res = await request(buildApp()).get("/api/events?updated_since=abc");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/non-negative integer/);
+  });
+
+  it("returns 400 for a negative updated_since", async () => {
+    const res = await request(buildApp()).get("/api/events?updated_since=-1");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/non-negative integer/);
+  });
+
+  it("returns 400 for a float updated_since", async () => {
+    const res = await request(buildApp()).get("/api/events?updated_since=1.5");
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/non-negative integer/);
   });
 });
