@@ -257,18 +257,4 @@ export async function getSponsorShare(
   )) as number;
 }
 
-/** Reads every cached event row from the SQLite events_index table.
- *  Falls back to getAllEvents() when the table is empty (e.g. fresh deploy
- *  before the indexer has run its first cycle). */
-export async function getIndexedEvents(): Promise<Array<Record<string, unknown>>> {
-  const db = getDb();
-  const rows = db
-    .prepare<[], { id: number; payload: string }>("SELECT id, payload FROM events_index ORDER BY id ASC")
-    .all();
 
-  if (rows.length === 0) {
-    return getAllEvents();
-  }
-
-  return rows.map((row) => JSON.parse(row.payload) as Record<string, unknown>);
-}

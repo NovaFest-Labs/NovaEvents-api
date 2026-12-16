@@ -8,8 +8,10 @@ import helmet from "helmet";
 import eventsRouter from "./routes/events";
 import adminRouter from "./routes/admin";
 import docsRouter from "./routes/docs";
+import metricsRouter from "./routes/metrics";
 import { errorHandler } from "./middleware/errorHandler";
 import { globalLimiter } from "./middleware/rateLimiter";
+import { metricsCollector } from "./middleware/metricsCollector";
 import { rpcServer } from "./lib/stellar";
 import { checkRpcHealth } from "./lib/rpcHealth";
 import { requestLogger } from "./middleware/logger";
@@ -78,9 +80,13 @@ app.use(globalLimiter);
 // request logging middleware — logs method, path, status, and latency
 app.use(requestLogger);
 
+// metrics collection middleware — records request counts and latencies
+app.use(metricsCollector);
+
 app.use("/api/admin", adminRouter);
 app.use("/api/events", eventsRouter);
 app.use("/api/docs", docsRouter);
+app.use("/api/metrics", metricsRouter);
 app.use(errorHandler);
 
 // start background indexer (unless disabled)

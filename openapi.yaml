@@ -47,6 +47,8 @@ tags:
     description: Event cover-image upload
   - name: admin
     description: Admin / operator information
+  - name: metrics
+    description: Prometheus-format observability metrics
 
 paths:
   /health:
@@ -202,6 +204,34 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/metrics:
+    get:
+      tags: [metrics]
+      summary: Prometheus metrics
+      description: |
+        Returns application metrics in Prometheus text exposition format
+        (issue #95). Tracks request counts, p50/p95 latency per route,
+        and a counter for 5xx responses. Point a Prometheus scrape config
+        or Grafana data source at this endpoint.
+      operationId: getMetrics
+      responses:
+        "200":
+          description: Metrics in Prometheus text exposition format
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                # HELP http_requests_total Total number of HTTP requests
+                # TYPE http_requests_total counter
+                http_requests_total{method="GET",route="/api/events"} 42
+                # HELP http_request_duration_ms HTTP request duration in milliseconds
+                # TYPE http_request_duration_ms summary
+                http_request_duration_ms{method="GET",route="/api/events",quantile="0.5"} 12
+                http_request_duration_ms{method="GET",route="/api/events",quantile="0.95"} 48
+                # HELP http_errors_5xx_total Total number of HTTP 5xx responses
+                # TYPE http_errors_5xx_total counter
+
   /api/events:
     get:
       tags: [events]
@@ -232,17 +262,51 @@ paths:
           schema:
             type: string
             enum: [Active, Ended, Cancelled]
+        - name: limit
+          in: query
+          required: false
+          description: |
+            Maximum number of events to return (issue #92). Must be a
+            non-negative integer and must not exceed 100. Defaults to 20.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100
+            default: 20
+            example: 20
+        - name: offset
+          in: query
+          required: false
+          description: |
+            Number of events to skip before returning results (issue #92).
+            Must be a non-negative integer. Defaults to 0.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+            example: 0
+        - name: updated_since
+          in: query
+          required: false
+          description: |
+            Unix millisecond timestamp cursor (issue #93). When provided,
+            only events whose `updated_at` is greater than this value are
+            returned, allowing a client to poll for incremental changes
+            without re-fetching the entire list. Must be a valid non-negative
+            integer; a malformed value returns 400.
+          schema:
+            type: integer
+            minimum: 0
+            example: 1700000000000
       responses:
         "200":
-          description: Array of events
+          description: Paginated list of events
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/EventSummary"
+                $ref: "#/components/schemas/EventsListResponse"
         "400":
-          description: The organizer or status query parameter is invalid
+          description: A query parameter is invalid
           content:
             application/json:
               schema:
@@ -256,6 +320,22 @@ paths:
                   summary: Status not one of Active, Ended, Cancelled
                   value:
                     error: "Invalid status: must be one of Active, Ended, Cancelled"
+                invalidLimit:
+                  summary: Malformed limit
+                  value:
+                    error: "limit must be a non-negative integer"
+                limitTooHigh:
+                  summary: Limit exceeds maximum
+                  value:
+                    error: "limit must not exceed 100"
+                invalidOffset:
+                  summary: Malformed offset
+                  value:
+                    error: "offset must be a non-negative integer"
+                invalidUpdatedSince:
+                  summary: Malformed updated_since
+                  value:
+                    error: "updated_since must be a valid non-negative integer Unix millisecond timestamp"
         "429":
           description: |
             Too many requests to this endpoint. It has its own, stricter
@@ -838,6 +918,25 @@ components:
         Must be accompanied by `x-owner-address` and `x-owner-timestamp`.
 
   schemas:
+    EventsListResponse:
+      type: object
+      description: |
+        Paginated response for GET /api/events (issues #92 / #93).
+        Breaking change from the previous bare-array shape — consumers
+        (e.g. NovaEvents-app's useEvents hook) must destructure `events`
+        from the response rather than treating the body as an array.
+      required: [events, total]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventSummary"
+          description: Page of events matching the query filters
+        total:
+          type: integer
+          description: Total number of events matching the filters (before pagination)
+          example: 42
+
     ErrorResponse:
       type: object
       required: [error]

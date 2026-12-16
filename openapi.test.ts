@@ -137,7 +137,7 @@ describe("openapi.yaml's Event schema matches what GET /api/events and GET /api/
     const res = await request(buildApp()).get("/api/events");
 
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(typeof res.body[0].date).toBe("string");
+    expect(typeof res.body.events[0].date).toBe("string");
     expect(get(spec, "components.schemas.EventSummary.properties.date.type")).toBe("string");
   });
 
@@ -147,7 +147,7 @@ describe("openapi.yaml's Event schema matches what GET /api/events and GET /api/
 
     const res = await request(buildApp()).get("/api/events");
 
-    expect(res.body[0].venue).toBe("San Francisco, CA");
+    expect(res.body.events[0].venue).toBe("San Francisco, CA");
     expect(get(spec, "components.schemas.EventSummary.properties.location")).toBeUndefined();
     expect(get(spec, "components.schemas.EventSummary.properties.venue")).toBeDefined();
   });
@@ -175,7 +175,7 @@ describe("openapi.yaml's Event schema matches what GET /api/events and GET /api/
 
     const res = await request(buildApp()).get("/api/events");
 
-    expect(res.body[0].status).toBe("Active");
+    expect(res.body.events[0].status).toBe("Active");
     expect(get(spec, "components.schemas.EventSummary.properties.status")).toBeDefined();
 
     const params = (
