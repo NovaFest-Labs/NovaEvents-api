@@ -118,6 +118,61 @@ export async function getEventSummaryById(eventId: number): Promise<unknown> {
   }
 }
 
+interface IndexedEventRow {
+  id: number;
+  payload: string;
+  updated_at: number;
+}
+
+/**
+ * Reads events from the local SQLite index (events_index), optionally
+ * filtering by organizer and/or status via SQL WHERE clauses (issue #91).
+ * Returns the matching events plus the newest updated_at seen across *all*
+ * rows (not just the filtered ones) so the caller can check staleness.
+ */
+export function getIndexedEvents(filters?: {
+  organizer?: string;
+  status?: string;
+}): {
+  events: Array<Record<string, unknown>>;
+  newestUpdatedAt: number | null;
+} {
+  const db = getDb();
+
+  // The staleness check always uses the global max updated_at, not just the
+  // filtered subset, to avoid a false "fresh" result when filters happen to
+  // return only recently-indexed rows while the broader table is stale.
+  const newestRow = db
+    .prepare("SELECT MAX(updated_at) AS ts FROM events_index")
+    .get() as { ts: number | null };
+  const newestUpdatedAt = newestRow?.ts ?? null;
+
+  // Build the filtered query
+  const conditions: string[] = [];
+  const params: (string | null)[] = [];
+
+  if (filters?.organizer !== undefined) {
+    conditions.push("organizer = ?");
+    params.push(filters.organizer);
+  }
+  if (filters?.status !== undefined) {
+    conditions.push("status = ?");
+    params.push(filters.status);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const rows = db
+    .prepare(`SELECT id, payload, updated_at FROM events_index ${where} ORDER BY id ASC`)
+    .all(...params) as IndexedEventRow[];
+
+  const events = rows.map((row) => {
+    const parsed = JSON.parse(row.payload) as Record<string, unknown>;
+    return withImageUrl(parsed, row.id) as Record<string, unknown>;
+  });
+
+  return { events, newestUpdatedAt };
+}
+
 export async function getAllEvents(): Promise<Array<Record<string, unknown>>> {
   try {
     const count = (await simulateContractCall("event_count")) as number;

@@ -6,10 +6,10 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import eventsRouter from "./routes/events";
+import adminRouter from "./routes/admin";
 import docsRouter from "./routes/docs";
 import { errorHandler } from "./middleware/errorHandler";
 import { globalLimiter } from "./middleware/rateLimiter";
-import { getAdmin } from "./services/adminService";
 import { rpcServer } from "./lib/stellar";
 import { checkRpcHealth } from "./lib/rpcHealth";
 import { requestLogger } from "./middleware/logger";
@@ -18,7 +18,7 @@ import { setupGracefulShutdown } from "./gracefulShutdown";
 import { resolveTrustProxy } from "./lib/trustProxy";
 
 // start indexer if enabled
-import { startIndexer, stopIndexer } from "./services/indexer";
+import { startIndexer, stopIndexer, getLastSyncedAt } from "./services/indexer";
 
 const REQUIRED_ENV = [
   "STELLAR_RPC_URL",
@@ -59,10 +59,17 @@ app.get("/health", async (_req, res) => {
   };
 
   const rpcReachable = await checkRpcHealth(rpcServer, RPC_HEALTH_TIMEOUT_MS);
+  const indexerLastSyncedAt = getLastSyncedAt();
+  const healthBody = {
+    status: rpcReachable ? "ok" : "error",
+    rpcReachable,
+    indexer_last_synced_at: indexerLastSyncedAt !== null ? new Date(indexerLastSyncedAt).toISOString() : null,
+    ...staticFields,
+  };
   if (rpcReachable) {
-    res.json({ status: "ok", rpcReachable, ...staticFields });
+    res.json(healthBody);
   } else {
-    res.status(503).json({ status: "error", rpcReachable, ...staticFields });
+    res.status(503).json(healthBody);
   }
 });
 
@@ -71,15 +78,7 @@ app.use(globalLimiter);
 // request logging middleware — logs method, path, status, and latency
 app.use(requestLogger);
 
-app.get("/api/admin", async (_req, res, next) => {
-  try {
-    const admin = await getAdmin();
-    res.json({ admin });
-  } catch (err) {
-    next(err);
-  }
-});
-
+app.use("/api/admin", adminRouter);
 app.use("/api/events", eventsRouter);
 app.use("/api/docs", docsRouter);
 app.use(errorHandler);
