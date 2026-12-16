@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { simulateContractCall } from "../lib/stellar";
 import { getEventImageUrl } from "../lib/imageStore";
+import { getDb } from "../lib/db";
 import {
   getEventById,
   getEventOrganizerById,
@@ -13,6 +14,7 @@ import {
   getSponsorShare,
   getAllEvents,
   getEventSummaryById,
+  getIndexedEvents,
   EventNotFoundError,
   TicketNotFoundError,
   EventsUnavailableError,
@@ -26,6 +28,8 @@ vi.mock("../lib/stellar", () => ({
 vi.mock("../lib/imageStore", () => ({
   getEventImageUrl: vi.fn(),
 }));
+
+vi.mock("../lib/db", () => ({ getDb: vi.fn() }));
 
 describe("getEventById", () => {
   beforeEach(() => {
@@ -476,5 +480,65 @@ describe("getEventSummaryById", () => {
     vi.mocked(simulateContractCall).mockRejectedValue(rpcFailure);
 
     await expect(getEventSummaryById(0)).rejects.toBe(rpcFailure);
+  });
+});
+
+describe("getIndexedEvents", () => {
+  beforeEach(() => {
+    vi.mocked(simulateContractCall).mockReset();
+    vi.mocked(getEventImageUrl).mockReset();
+    vi.mocked(getDb).mockReset();
+  });
+
+  function makeDb(rows: { id: number; payload: string }[]) {
+    return {
+      prepare: vi.fn().mockReturnValue({ all: vi.fn().mockReturnValue(rows) }),
+    };
+  }
+
+  it("parses and returns every row from events_index when the table has rows", async () => {
+    const event0 = { id: 0, name: "Alpha", tiers: [] };
+    const event1 = { id: 1, name: "Beta", tiers: [] };
+    vi.mocked(getDb).mockReturnValue(
+      makeDb([
+        { id: 0, payload: JSON.stringify(event0) },
+        { id: 1, payload: JSON.stringify(event1) },
+      ]) as never
+    );
+
+    const result = await getIndexedEvents();
+
+    expect(result).toEqual([event0, event1]);
+    expect(simulateContractCall).not.toHaveBeenCalled();
+  });
+
+  it("falls back to getAllEvents() when events_index is empty", async () => {
+    vi.mocked(getDb).mockReturnValue(makeDb([]) as never);
+
+    vi.mocked(simulateContractCall).mockImplementation(async (funcName: string) => {
+      if (funcName === "event_count") return 1;
+      if (funcName === "get_event") return { name: "Live Event" };
+      if (funcName === "get_tiers") return [];
+      throw new Error(`unexpected: ${funcName}`);
+    });
+
+    const result = await getIndexedEvents();
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ id: 0, name: "Live Event" });
+    expect(simulateContractCall).toHaveBeenCalled();
+  });
+
+  it("returns an empty array (via fallback) when both the index and the contract have no events", async () => {
+    vi.mocked(getDb).mockReturnValue(makeDb([]) as never);
+
+    vi.mocked(simulateContractCall).mockImplementation(async (funcName: string) => {
+      if (funcName === "event_count") return 0;
+      throw new Error(`unexpected: ${funcName}`);
+    });
+
+    const result = await getIndexedEvents();
+
+    expect(result).toEqual([]);
   });
 });

@@ -1,6 +1,8 @@
 
 # NovaEvents API
 
+[![CI](https://github.com/NovaFest-Labs/NovaEvents-api/actions/workflows/ci.yml/badge.svg)](https://github.com/NovaFest-Labs/NovaEvents-api/actions/workflows/ci.yml)
+
 Off-chain API for NovaEvents — notifications, indexing, and media for the Stellar event ticketing platform.
 
 ## API Documentation
