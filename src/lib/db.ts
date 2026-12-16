@@ -25,13 +25,35 @@ function openDb(): Database.Database {
 
   const instance = new Database(target);
 
-  // Simple key-value table storing a JSON payload per event id and an updated timestamp
+  // Simple key-value table storing a JSON payload per event id and an updated timestamp.
+  // organizer and status columns are indexed for efficient SQL filtering (issue #91).
   instance.exec(`
     CREATE TABLE IF NOT EXISTS events_index (
       id INTEGER PRIMARY KEY,
       payload TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      organizer TEXT,
+      status TEXT
     );
+  `);
+
+  // Migration: add organizer and status columns to existing databases that
+  // were created before these columns were introduced.
+  const existing = instance
+    .prepare("PRAGMA table_info(events_index)")
+    .all() as Array<{ name: string }>;
+  const columnNames = new Set(existing.map((c) => c.name));
+  if (!columnNames.has("organizer")) {
+    instance.exec("ALTER TABLE events_index ADD COLUMN organizer TEXT");
+  }
+  if (!columnNames.has("status")) {
+    instance.exec("ALTER TABLE events_index ADD COLUMN status TEXT");
+  }
+
+  // Indexes for the organizer and status filter columns
+  instance.exec(`
+    CREATE INDEX IF NOT EXISTS idx_events_index_organizer ON events_index (organizer);
+    CREATE INDEX IF NOT EXISTS idx_events_index_status ON events_index (status);
   `);
 
   return instance;

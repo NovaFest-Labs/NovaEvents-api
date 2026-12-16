@@ -7,7 +7,7 @@ vi.mock("../lib/logger", () => ({ logger: { error: vi.fn(), info: vi.fn() } }));
 import { simulateContractCall } from "../lib/stellar";
 import { getDb } from "../lib/db";
 import { logger } from "../lib/logger";
-import { runIndexOnce, startIndexer, stopIndexer, isIndexerRunning } from "./indexer";
+import { runIndexOnce, startIndexer, stopIndexer, isIndexerRunning, getLastSyncedAt } from "./indexer";
 
 const mockSimulateContractCall = vi.mocked(simulateContractCall);
 const mockGetDb = vi.mocked(getDb);
@@ -96,6 +96,44 @@ describe("runIndexOnce", () => {
     await expect(runIndexOnce()).rejects.toThrow("rpc down");
     expect(mockGetDb).not.toHaveBeenCalled();
     expect(mockLoggerError).toHaveBeenCalledOnce();
+  });
+
+  it("updates getLastSyncedAt() after a successful run", async () => {
+    const before = Date.now();
+    const stmt = fakeStmt();
+    mockGetDb.mockReturnValue({ prepare: vi.fn().mockReturnValue(stmt) } as never);
+    mockSimulateContractCall.mockImplementation(async (fn: string) => {
+      if (fn === "event_count") return 1;
+      if (fn === "get_event") return { name: "Event" };
+      if (fn === "get_tiers") return [];
+      throw new Error(`unexpected call: ${fn}`);
+    });
+
+    await runIndexOnce();
+
+    const ts = getLastSyncedAt();
+    expect(ts).not.toBeNull();
+    expect(ts).toBeGreaterThanOrEqual(before);
+    expect(ts).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("does not update getLastSyncedAt() when event_count throws", async () => {
+    // Reset lastSyncedAt by running a successful pass first so we can verify it doesn't change
+    const stmt = fakeStmt();
+    mockGetDb.mockReturnValue({ prepare: vi.fn().mockReturnValue(stmt) } as never);
+    mockSimulateContractCall.mockImplementation(async (fn: string) => {
+      if (fn === "event_count") return 0;
+      throw new Error(`unexpected: ${fn}`);
+    });
+    await runIndexOnce();
+    const tsBefore = getLastSyncedAt();
+
+    // Now fail
+    mockSimulateContractCall.mockRejectedValue(new Error("rpc down"));
+    await expect(runIndexOnce()).rejects.toThrow("rpc down");
+
+    // timestamp must not have advanced past the value set before the failure
+    expect(getLastSyncedAt()).toBe(tsBefore);
   });
 });
 

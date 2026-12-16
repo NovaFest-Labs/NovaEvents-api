@@ -12,17 +12,29 @@
  * This lets us verify that /health always returns 200 even after the limit
  * has been exhausted, without touching process.env or the real DB/RPC.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 import { globalLimiter } from "../middleware/rateLimiter";
 
-function buildApp() {
+vi.mock("../services/indexer", () => ({
+  getLastSyncedAt: vi.fn(),
+}));
+
+import { getLastSyncedAt } from "../services/indexer";
+
+function buildApp(lastSyncedAt: number | null = null) {
+  vi.mocked(getLastSyncedAt).mockReturnValue(lastSyncedAt);
+
   const app = express();
 
   // /health comes BEFORE the global limiter — mirrors src/index.ts
   app.get("/health", (_req, res) => {
-    res.json({ status: "ok" });
+    const ts = getLastSyncedAt();
+    res.json({
+      status: "ok",
+      indexer_last_synced_at: ts !== null ? new Date(ts).toISOString() : null,
+    });
   });
 
   app.use(globalLimiter);
@@ -52,5 +64,35 @@ describe("GET /health — rate-limit exemption", () => {
     const healthRes = await request(app).get("/health");
     expect(healthRes.status).toBe(200);
     expect(healthRes.body).toMatchObject({ status: "ok" });
+  });
+});
+
+describe("GET /health — indexer_last_synced_at field", () => {
+  it("returns null for indexer_last_synced_at when the indexer has not run yet", async () => {
+    const app = buildApp(null);
+    const res = await request(app).get("/health");
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveProperty("indexer_last_synced_at", null);
+  });
+
+  it("returns an ISO timestamp for indexer_last_synced_at after a successful index run", async () => {
+    const now = Date.now();
+    const app = buildApp(now);
+    const res = await request(app).get("/health");
+    expect(res.status).toBe(200);
+    expect(res.body.indexer_last_synced_at).toBe(new Date(now).toISOString());
+  });
+
+  it("updates indexer_last_synced_at when getLastSyncedAt returns a new value", async () => {
+    const t1 = 1700000000000;
+    const t2 = 1700000060000;
+
+    const app1 = buildApp(t1);
+    const res1 = await request(app1).get("/health");
+    expect(res1.body.indexer_last_synced_at).toBe(new Date(t1).toISOString());
+
+    const app2 = buildApp(t2);
+    const res2 = await request(app2).get("/health");
+    expect(res2.body.indexer_last_synced_at).toBe(new Date(t2).toISOString());
   });
 });

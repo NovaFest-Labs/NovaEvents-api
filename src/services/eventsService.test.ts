@@ -483,62 +483,91 @@ describe("getEventSummaryById", () => {
   });
 });
 
+// Tests for getIndexedEvents (issues #87, #88, #91 — SQL-level organizer/status filtering with staleness)
 describe("getIndexedEvents", () => {
+  const mockGetDb = vi.mocked(getDb);
+
   beforeEach(() => {
-    vi.mocked(simulateContractCall).mockReset();
+    mockGetDb.mockReset();
     vi.mocked(getEventImageUrl).mockReset();
-    vi.mocked(getDb).mockReset();
+    vi.mocked(simulateContractCall).mockReset();
   });
 
-  function makeDb(rows: { id: number; payload: string }[]) {
+  function makeDb(allRows: Array<{ id: number; payload: string; updated_at: number }>, filteredRows = allRows) {
+    const preparedAll = { all: vi.fn().mockReturnValue(filteredRows) };
+    const preparedMax = { get: vi.fn().mockReturnValue({ ts: allRows.length > 0 ? Math.max(...allRows.map((r) => r.updated_at)) : null }) };
     return {
-      prepare: vi.fn().mockReturnValue({ all: vi.fn().mockReturnValue(rows) }),
+      prepare: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes("MAX(updated_at)")) return preparedMax;
+        return preparedAll;
+      }),
     };
   }
 
-  it("parses and returns every row from events_index when the table has rows", async () => {
-    const event0 = { id: 0, name: "Alpha", tiers: [] };
-    const event1 = { id: 1, name: "Beta", tiers: [] };
-    vi.mocked(getDb).mockReturnValue(
-      makeDb([
-        { id: 0, payload: JSON.stringify(event0) },
-        { id: 1, payload: JSON.stringify(event1) },
-      ]) as never
+  it("returns events parsed from the SQLite index", () => {
+    const rows = [
+      { id: 0, payload: JSON.stringify({ id: 0, name: "Event A", organizer: "GORG", status: "Active" }), updated_at: 1000 },
+      { id: 1, payload: JSON.stringify({ id: 1, name: "Event B", organizer: "GORG2", status: "Ended" }), updated_at: 2000 },
+    ];
+    mockGetDb.mockReturnValue(makeDb(rows) as never);
+
+    const { events, newestUpdatedAt } = getIndexedEvents();
+
+    expect(events).toHaveLength(2);
+    expect(events[0].name).toBe("Event A");
+    expect(newestUpdatedAt).toBe(2000);
+  });
+
+  it("returns null newestUpdatedAt when the table is empty", () => {
+    mockGetDb.mockReturnValue(makeDb([]) as never);
+
+    const { events, newestUpdatedAt } = getIndexedEvents();
+
+    expect(events).toHaveLength(0);
+    expect(newestUpdatedAt).toBeNull();
+  });
+
+  it("passes organizer filter into the SQL query (not in-memory JS filter)", () => {
+    const allRows = [
+      { id: 0, payload: JSON.stringify({ id: 0, name: "Event A", organizer: "ORG1" }), updated_at: 1000 },
+    ];
+    const filteredRows = [allRows[0]];
+    const db = makeDb(allRows, filteredRows);
+    mockGetDb.mockReturnValue(db as never);
+
+    getIndexedEvents({ organizer: "ORG1" });
+
+    const prepareCall = vi.mocked(db.prepare).mock.calls.find(
+      ([sql]) => typeof sql === "string" && sql.includes("organizer = ?")
     );
-
-    const result = await getIndexedEvents();
-
-    expect(result).toEqual([event0, event1]);
-    expect(simulateContractCall).not.toHaveBeenCalled();
+    expect(prepareCall, "organizer = ? not found in SQL prepare calls").toBeDefined();
   });
 
-  it("falls back to getAllEvents() when events_index is empty", async () => {
-    vi.mocked(getDb).mockReturnValue(makeDb([]) as never);
+  it("passes status filter into the SQL query (not in-memory JS filter)", () => {
+    const allRows = [
+      { id: 0, payload: JSON.stringify({ id: 0, name: "Event A", status: "Active" }), updated_at: 1000 },
+    ];
+    const db = makeDb(allRows, allRows);
+    mockGetDb.mockReturnValue(db as never);
 
-    vi.mocked(simulateContractCall).mockImplementation(async (funcName: string) => {
-      if (funcName === "event_count") return 1;
-      if (funcName === "get_event") return { name: "Live Event" };
-      if (funcName === "get_tiers") return [];
-      throw new Error(`unexpected: ${funcName}`);
-    });
+    getIndexedEvents({ status: "Active" });
 
-    const result = await getIndexedEvents();
-
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ id: 0, name: "Live Event" });
-    expect(simulateContractCall).toHaveBeenCalled();
+    const prepareCall = vi.mocked(db.prepare).mock.calls.find(
+      ([sql]) => typeof sql === "string" && sql.includes("status = ?")
+    );
+    expect(prepareCall, "status = ? not found in SQL prepare calls").toBeDefined();
   });
 
-  it("returns an empty array (via fallback) when both the index and the contract have no events", async () => {
-    vi.mocked(getDb).mockReturnValue(makeDb([]) as never);
+  it("uses the global max updated_at for staleness (not filtered rows' max)", () => {
+    const allRows = [
+      { id: 0, payload: JSON.stringify({ id: 0, name: "Old", organizer: "ORG1" }), updated_at: 500 },
+      { id: 1, payload: JSON.stringify({ id: 1, name: "New", organizer: "ORG2" }), updated_at: 9000 },
+    ];
+    const filteredRows = [allRows[0]];
+    mockGetDb.mockReturnValue(makeDb(allRows, filteredRows) as never);
 
-    vi.mocked(simulateContractCall).mockImplementation(async (funcName: string) => {
-      if (funcName === "event_count") return 0;
-      throw new Error(`unexpected: ${funcName}`);
-    });
+    const { newestUpdatedAt } = getIndexedEvents({ organizer: "ORG1" });
 
-    const result = await getIndexedEvents();
-
-    expect(result).toEqual([]);
+    expect(newestUpdatedAt).toBe(9000);
   });
 });

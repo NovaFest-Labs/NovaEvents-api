@@ -68,6 +68,7 @@ paths:
               example:
                 status: ok
                 rpcReachable: true
+                indexer_last_synced_at: "2026-12-16T10:00:00.000Z"
                 version: "1.0.0"
                 uptimeSeconds: 3600
                 network: https://soroban-testnet.stellar.org
@@ -81,6 +82,7 @@ paths:
               example:
                 status: error
                 rpcReachable: false
+                indexer_last_synced_at: "2026-12-16T09:58:00.000Z"
                 version: "1.0.0"
                 uptimeSeconds: 120
                 network: https://soroban-testnet.stellar.org
@@ -104,6 +106,99 @@ paths:
                     type: string
                     description: The on-chain admin's Stellar public key (`G...`)
                     example: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/admin/reindex:
+    post:
+      tags: [admin]
+      summary: Force a manual reindex
+      description: |
+        Triggers `runIndexOnce()` immediately and blocks until the index run
+        completes, then responds `200` to confirm the cache has been refreshed.
+        Use this after deploying a contract fix or when you need the index
+        refreshed without waiting for the next automatic poll interval.
+
+        **Choice**: synchronous (200 on completion) rather than 202/background,
+        so operators get definitive confirmation the cache was refreshed and
+        can immediately query `/api/events` knowing the index is fresh.
+
+        **Authentication** — the caller must prove they control the on-chain
+        admin wallet by providing three `x-admin-*` headers:
+
+        | Header | Description |
+        |--------|-------------|
+        | `x-admin-address` | Admin's Stellar public key (`G...`) |
+        | `x-admin-timestamp` | Milliseconds since epoch when the signature was created (must be within 5 minutes of the server clock) |
+        | `x-admin-signature` | Base64 ed25519 signature of `novaevents:reindex:<timestamp>` |
+      operationId: triggerReindex
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: x-admin-address
+          in: header
+          required: true
+          description: Admin's Stellar public key (`G...`)
+          schema:
+            type: string
+            example: GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+        - name: x-admin-timestamp
+          in: header
+          required: true
+          description: Milliseconds since epoch when the signature was created
+          schema:
+            type: string
+            example: "1720000000000"
+        - name: x-admin-signature
+          in: header
+          required: true
+          description: |
+            Base64 ed25519 signature of the challenge string
+            `novaevents:reindex:<timestamp>`
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Index run completed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reindexed]
+                properties:
+                  reindexed:
+                    type: boolean
+                    example: true
+        "401":
+          description: Missing admin authentication headers, or expired signature timestamp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                missingHeaders:
+                  summary: Missing headers
+                  value:
+                    error: "Missing admin authentication headers (x-admin-address, x-admin-signature, x-admin-timestamp)."
+                expired:
+                  summary: Expired timestamp
+                  value:
+                    error: "Signature timestamp is missing, invalid, or expired."
+        "403":
+          description: Caller is not the on-chain admin, or signature is invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                notAdmin:
+                  summary: Wrong caller
+                  value:
+                    error: "Caller is not the on-chain admin."
+                badSignature:
+                  summary: Invalid signature
+                  value:
+                    error: "Invalid admin signature."
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -719,6 +814,14 @@ components:
             error: "Internal server error"
 
   securitySchemes:
+    AdminAuth:
+      type: apiKey
+      in: header
+      name: x-admin-signature
+      description: |
+        Ed25519 signature proving ownership of the on-chain admin wallet.
+        Must be accompanied by `x-admin-address` and `x-admin-timestamp`.
+        Challenge string: `novaevents:reindex:<timestamp>`.
     OrganizerAuth:
       type: apiKey
       in: header
@@ -754,6 +857,14 @@ components:
         rpcReachable:
           type: boolean
           description: Whether the Stellar RPC node responded within the timeout
+        indexer_last_synced_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            ISO 8601 timestamp of the last successful background indexer run,
+            or `null` if the indexer has not completed a run since startup.
+          example: "2026-12-16T10:00:00.000Z"
         version:
           type: string
           description: API version from package.json

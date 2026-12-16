@@ -22,6 +22,7 @@ import { simulateContractCall } from "./src/lib/stellar";
 
 vi.mock("./src/services/eventsService", () => ({
   getAllEvents: vi.fn(),
+  getIndexedEvents: vi.fn().mockReturnValue({ events: [], newestUpdatedAt: Date.now() }),
   getEventById: vi.fn(),
   getTiersByEventId: vi.fn(),
   getSponsorshipsByEventId: vi.fn(),
@@ -42,6 +43,7 @@ import {
   getEventById,
   getTiersByEventId,
   getSponsorshipsByEventId,
+  getIndexedEvents,
 } from "./src/services/eventsService";
 import eventsRouter from "./src/routes/events";
 
@@ -129,6 +131,7 @@ describe("openapi.yaml's Event schema matches what GET /api/events and GET /api/
   };
 
   it("GET /api/events returns date as an ISO string, not the integer the spec claims", async () => {
+    vi.mocked(getIndexedEvents).mockReturnValue({ events: [], newestUpdatedAt: null });
     vi.mocked(getAllEvents).mockResolvedValue([RAW_EVENT]);
 
     const res = await request(buildApp()).get("/api/events");
@@ -139,6 +142,7 @@ describe("openapi.yaml's Event schema matches what GET /api/events and GET /api/
   });
 
   it("GET /api/events returns venue, not the spec's 'location' field", async () => {
+    vi.mocked(getIndexedEvents).mockReturnValue({ events: [], newestUpdatedAt: null });
     vi.mocked(getAllEvents).mockResolvedValue([RAW_EVENT]);
 
     const res = await request(buildApp()).get("/api/events");
@@ -166,6 +170,7 @@ describe("openapi.yaml's Event schema matches what GET /api/events and GET /api/
   });
 
   it("GET /api/events includes status, and the spec documents the status query param", async () => {
+    vi.mocked(getIndexedEvents).mockReturnValue({ events: [], newestUpdatedAt: null });
     vi.mocked(getAllEvents).mockResolvedValue([RAW_EVENT]);
 
     const res = await request(buildApp()).get("/api/events");

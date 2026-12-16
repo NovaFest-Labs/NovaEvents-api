@@ -17,6 +17,7 @@ import {
   getSponsorShare,
   getEventSummaryById,
   getAllEvents,
+  getIndexedEvents,
   EventsUnavailableError,
 } from "../services/eventsService";
 import {
@@ -30,6 +31,15 @@ const router = Router();
 
 /** Mirrors the contract's EventStatus enum (src/lib.rs). */
 const VALID_EVENT_STATUSES = ["Active", "Ended", "Cancelled"] as const;
+
+/**
+ * Index entries older than this threshold are considered stale and cause the
+ * handler to fall back to live RPC rather than serve stale cached data.
+ * Defaults to 3× INDEX_SYNC_INTERVAL_MS (i.e. 3 missed poll cycles).
+ */
+const INDEX_STALE_MS =
+  Number(process.env.INDEX_STALE_MS) ||
+  3 * (Number(process.env.INDEX_SYNC_INTERVAL_MS) || 30_000);
 
 router.get("/", eventsListLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -50,7 +60,36 @@ router.get("/", eventsListLimiter, async (req: Request, res: Response, next: Nex
       });
       return;
     }
-    const events = await getAllEvents();
+
+    // Try to serve from the SQLite index; fall back to live RPC if the index
+    // is empty or stale (newer than INDEX_STALE_MS from the most recent entry).
+    let events: Array<Record<string, unknown>>;
+    try {
+      // Push organizer/status filters into SQL when both are queryable columns
+      const indexFilters: { organizer?: string; status?: string } = {};
+      if (organizer !== undefined) indexFilters.organizer = organizer;
+      if (status !== undefined) indexFilters.status = status;
+
+      const { events: indexedEvents, newestUpdatedAt } = getIndexedEvents(
+        Object.keys(indexFilters).length > 0 ? indexFilters : undefined
+      );
+      const isStale =
+        newestUpdatedAt === null ||
+        Date.now() - newestUpdatedAt > INDEX_STALE_MS;
+
+      if (isStale) {
+        // Index is empty or stale — fall back to live contract queries
+        events = await getAllEvents();
+      } else {
+        // SQL already applied the filters, no JS filter needed below
+        res.json(serializeBigInt(indexedEvents.map(toEventSummary)));
+        return;
+      }
+    } catch {
+      // If reading the index fails for any reason, fall back to live RPC
+      events = await getAllEvents();
+    }
+
     const filtered = events.filter((raw) => {
       const e = raw as Record<string, unknown>;
       if (organizer !== undefined && e.organizer !== organizer) return false;
