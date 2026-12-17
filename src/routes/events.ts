@@ -26,6 +26,13 @@ import {
 } from "../services/imageService";
 import { sendTicketPurchaseConfirmation } from "../services/notificationService";
 import { logger } from "../lib/logger";
+import { lookupIdempotencyKey, storeIdempotencyKey } from "../lib/idempotency";
+import {
+  registerWebhook,
+  getWebhook,
+  deleteWebhook,
+  deliverWebhook,
+} from "../services/webhookService";
 
 const router = Router();
 
@@ -351,6 +358,10 @@ router.get(
  * Always responds 202 once the ticket is confirmed to exist — email
  * delivery is best-effort and its failure must never surface as an error
  * for the (already-succeeded) on-chain purchase it's confirming.
+ *
+ * Supports an optional `Idempotency-Key` header (#98). If a request with
+ * the same key for the same (event_id, ticket_id) was already processed
+ * within 24 h, the original response is returned without re-sending the email.
  */
 router.post(
   "/:id/tickets/:ticketId/notify",
@@ -372,10 +383,126 @@ router.post(
       return;
     }
 
+    const idempotencyKey =
+      typeof req.headers["idempotency-key"] === "string"
+        ? req.headers["idempotency-key"]
+        : undefined;
+
     try {
       const id = Number(req.params.id);
+
+      // #98: return the cached response if the same key was already processed.
+      if (idempotencyKey) {
+        const cached = lookupIdempotencyKey(idempotencyKey, id, ticketId);
+        if (cached) {
+          res.status(202).json(JSON.parse(cached.response_body));
+          return;
+        }
+      }
+
       const result = await sendTicketPurchaseConfirmation(id, ticketId, email);
+
+      // Persist the key so retries within 24 h get the same response.
+      if (idempotencyKey) {
+        storeIdempotencyKey(idempotencyKey, id, ticketId, result);
+      }
+
+      // #97: best-effort webhook delivery — fires and forgets; must never
+      // affect the 202 response or the email flow.
+      const ownerAddress =
+        typeof req.headers["x-owner-address"] === "string"
+          ? req.headers["x-owner-address"]
+          : "";
+      deliverWebhook(id, {
+        event_id: id,
+        ticket_id: ticketId,
+        buyer_address: ownerAddress,
+        timestamp: Date.now(),
+      }).catch(() => {
+        /* already logged inside deliverWebhook */
+      });
+
       res.status(202).json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * POST /api/events/:id/webhook
+ *
+ * Register (or replace) a webhook URL for ticket-purchase notifications (#97).
+ * Requires the caller to prove they control the event's on-chain organizer
+ * wallet via the same verifyOrganizer headers used by the image endpoint.
+ *
+ * Body: { "url": string }
+ *
+ * Returns: { "secret": string } — the HMAC-SHA256 signing secret.
+ * Store this securely; it cannot be retrieved after registration.
+ */
+router.post(
+  "/:id/webhook",
+  validateEventId,
+  verifyOrganizer,
+  async (req: Request, res: Response, next: NextFunction) => {
+    const url = req.body?.url;
+    if (typeof url !== "string" || !url.startsWith("https://")) {
+      res
+        .status(400)
+        .json({ error: "a valid HTTPS URL is required in the 'url' field" });
+      return;
+    }
+    try {
+      const id = Number(req.params.id);
+      const { secret } = registerWebhook(id, url);
+      res.status(201).json({ secret });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * GET /api/events/:id/webhook
+ *
+ * Returns the registered webhook URL (not the secret) for an event.
+ * Requires organizer authentication.
+ */
+router.get(
+  "/:id/webhook",
+  validateEventId,
+  verifyOrganizer,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = Number(req.params.id);
+      const webhook = getWebhook(id);
+      if (!webhook) {
+        res.status(404).json({ error: "No webhook registered for this event" });
+        return;
+      }
+      res.json({ event_id: webhook.event_id, url: webhook.url });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * DELETE /api/events/:id/webhook
+ *
+ * Removes the registered webhook for an event.
+ * Requires organizer authentication.
+ */
+router.delete(
+  "/:id/webhook",
+  validateEventId,
+  verifyOrganizer,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = Number(req.params.id);
+      deleteWebhook(id);
+      res.status(204).end();
     } catch (err) {
       next(err);
     }
