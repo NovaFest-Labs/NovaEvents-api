@@ -632,6 +632,11 @@ paths:
         on-chain owner wallet by providing the three `x-owner-*` headers
         (see the Authentication section in the description above). Also
         subject to a dedicated, stricter rate limit than the rest of the API.
+
+        **Idempotency (#98)** — supply an `Idempotency-Key` header to make
+        retries safe. If a request with the same key for the same
+        `(event_id, ticket_id)` was already processed within 24 h, the
+        original response is returned without re-sending the email.
       operationId: notifyTicketPurchase
       security:
         - TicketOwnerAuth: []
@@ -658,6 +663,17 @@ paths:
             `novaevents:notify:<eventId>:<ticketId>:<timestamp>`
           schema:
             type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: |
+            (#98) Optional client-generated unique key (UUID recommended).
+            Scoped to the `(event_id, ticket_id)` pair. Within 24 h of a
+            successful call, any request with the same key returns the
+            original response without re-sending the email.
+          schema:
+            type: string
+            example: "550e8400-e29b-41d4-a716-446655440000"
       requestBody:
         required: true
         content:
@@ -737,6 +753,169 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/events/{id}/webhook:
+    parameters:
+      - $ref: "#/components/parameters/EventId"
+    post:
+      tags: [events]
+      summary: Register a webhook for ticket-purchase notifications (#97)
+      description: |
+        Registers (or replaces) a webhook URL for an event. When a ticket
+        purchase notification is successfully processed, the server POSTs a
+        JSON payload to this URL.
+
+        **Payload shape:**
+        ```json
+        {
+          "event_id": 1,
+          "ticket_id": 5,
+          "buyer_address": "GABC...",
+          "timestamp": 1720000000000
+        }
+        ```
+
+        **Signature scheme:** Every delivery includes an
+        `X-NovaEvents-Signature` header of the form `sha256=<hex>`.
+        Compute `HMAC-SHA256(secret, raw_body)` and compare (constant-time)
+        to verify the payload was not tampered with.
+
+        Delivery is best-effort — a failed webhook call never affects the
+        notify endpoint's `202` response.
+
+        Requires organizer authentication (same `x-organizer-*` headers as
+        the image-upload endpoint).
+      operationId: registerWebhook
+      security:
+        - OrganizerAuth: []
+      parameters:
+        - name: x-organizer-address
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-organizer-timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-organizer-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: HTTPS URL to receive webhook POSTs
+                  example: https://example.com/hooks/novaevents
+      responses:
+        "201":
+          description: Webhook registered. Store the returned secret securely — it cannot be retrieved again.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret]
+                properties:
+                  secret:
+                    type: string
+                    description: Hex-encoded HMAC-SHA256 signing secret
+                    example: "a3f1..."
+        "400":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          description: Missing or expired organizer auth headers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller is not the event organizer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [events]
+      summary: Get the registered webhook URL for an event (#97)
+      operationId: getWebhook
+      security:
+        - OrganizerAuth: []
+      parameters:
+        - name: x-organizer-address
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-organizer-timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-organizer-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Webhook URL (secret is not returned)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  event_id:
+                    type: integer
+                  url:
+                    type: string
+                    format: uri
+        "404":
+          description: No webhook registered for this event
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [events]
+      summary: Remove the registered webhook for an event (#97)
+      operationId: deleteWebhook
+      security:
+        - OrganizerAuth: []
+      parameters:
+        - name: x-organizer-address
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-organizer-timestamp
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-organizer-signature
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Webhook removed
         "500":
           $ref: "#/components/responses/InternalError"
 

@@ -10,6 +10,12 @@ const config = {
   // #94: retry-with-backoff for transient Soroban RPC failures
   rpcRetryAttempts: Number(process.env.RPC_RETRY_ATTEMPTS ?? 3),
   rpcRetryBaseDelayMs: Number(process.env.RPC_RETRY_BASE_DELAY_MS ?? 200),
+  // #96: explicit CORS origin allow-list (comma-separated URLs).
+  // Defaults to empty string — no origin is allowed unless ALLOWED_ORIGINS is set.
+  allowedOrigins: (process.env.ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean),
 } as const;
 
 export default config;

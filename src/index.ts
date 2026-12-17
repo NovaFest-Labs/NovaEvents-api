@@ -5,6 +5,7 @@ import http from "http";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import config from "./lib/config";
 import eventsRouter from "./routes/events";
 import adminRouter from "./routes/admin";
 import docsRouter from "./routes/docs";
@@ -44,7 +45,28 @@ const PORT = process.env.PORT || 3001;
 app.set("trust proxy", resolveTrustProxy(process.env.TRUST_PROXY));
 
 app.use(helmet());
-app.use(cors());
+
+// #96: config-driven CORS allow-list.  Only origins listed in ALLOWED_ORIGINS
+// (comma-separated) receive the Access-Control-Allow-Origin header.  An empty
+// allow-list means no browser origin is whitelisted (safe default for prod).
+app.use(
+  cors({
+    origin(requestOrigin, callback) {
+      // Non-browser requests (curl, server-to-server) have no Origin header —
+      // allow them through so REST clients and health probes keep working.
+      if (!requestOrigin) {
+        callback(null, true);
+        return;
+      }
+      if (config.allowedOrigins.includes(requestOrigin)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
+  })
+);
+
 app.use(express.json());
 
 const startedAt = Date.now();

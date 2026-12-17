@@ -56,6 +56,22 @@ function openDb(): Database.Database {
     CREATE INDEX IF NOT EXISTS idx_events_index_status ON events_index (status);
   `);
 
+  // #98: idempotency-key store for the ticket-purchase notify endpoint.
+  // A key is scoped to a (ticket_id, event_id) pair and retained for 24 h.
+  // response_body is the JSON string returned on the first successful request.
+  instance.exec(`
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      idempotency_key TEXT NOT NULL,
+      event_id INTEGER NOT NULL,
+      ticket_id INTEGER NOT NULL,
+      response_body TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (idempotency_key, event_id, ticket_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_idempotency_keys_created_at
+      ON idempotency_keys (created_at);
+  `);
+
   return instance;
 }
 
