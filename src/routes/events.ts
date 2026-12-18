@@ -16,6 +16,7 @@ import {
   getPayoutsByEventId,
   getSponsorShare,
   getOrganizerEventsByStatus,
+  getTierAvailability,
   getEventSummaryById,
   getAllEvents,
   getIndexedEvents,
@@ -248,6 +249,21 @@ router.get(
     }
   }
 );
+
+router.get("/:id/tiers/:tierIndex/availability", validateEventId, async (req: Request, res: Response, next: NextFunction) => {
+  if (!isValidU32Id(String(req.params.tierIndex))) {
+    res.status(400).json({ error: "tier index must be a non-negative integer" });
+    return;
+  }
+  const tierIndex = Number(req.params.tierIndex);
+  try {
+    const id = Number(req.params.id);
+    const availability = await getTierAvailability(id, tierIndex);
+    res.json({ event_id: id, tier_index: tierIndex, availability });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get(
   "/:id/ticket-count",
