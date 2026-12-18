@@ -35,6 +35,14 @@ export class TicketNotFoundError extends Error {
   }
 }
 
+export class TierNotFoundError extends Error {
+  status = 404;
+  constructor(public readonly eventId: number, public readonly tierIndex: number) {
+    super(`tier ${tierIndex} not found for event ${eventId}`);
+    this.name = "TierNotFoundError";
+  }
+}
+
 /** Merges in the event's stored cover image URL, omitting the field when none has been uploaded. */
 function withImageUrl(event: unknown, eventId: number): unknown {
   const imageUrl = getEventImageUrl(eventId);
@@ -255,6 +263,17 @@ export async function getSponsorShare(
     xdr.ScVal.scvU32(eventId),
     Address.fromString(sponsorAddress).toScVal()
   )) as number;
+}
+
+/** Returns remaining ticket availability for a specific event tier. */
+export async function getTierAvailability(eventId: number, tierIndex: number): Promise<number> {
+  await getEventById(eventId);
+  try {
+    return (await simulateContractCall("get_tier_availability", xdr.ScVal.scvU32(eventId), xdr.ScVal.scvU32(tierIndex))) as number;
+  } catch (err) {
+    if (err instanceof Error && /InvalidTier|TiersNotFound/.test(err.message)) throw new TierNotFoundError(eventId, tierIndex);
+    throw err;
+  }
 }
 
 
