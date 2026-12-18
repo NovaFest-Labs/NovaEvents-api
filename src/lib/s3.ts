@@ -68,10 +68,17 @@ export async function uploadToS3(
   // Build the public URL.
   // For AWS S3: https://<bucket>.s3.<region>.amazonaws.com/<key>
   // For R2/custom endpoints: <endpoint>/<bucket>/<key>
+  // S3_PUBLIC_URL_BASE overrides both: S3-compatible API endpoints (e.g.
+  // *.r2.cloudflarestorage.com) are not publicly reachable, so R2 requires
+  // a separate public bucket domain (r2.dev subdomain or custom domain).
+  // Set it to that domain's base URL; objects are served at <base>/<key>.
   const endpoint = config.s3Endpoint;
-  const publicUrl = endpoint
-    ? `${endpoint.replace(/\/$/, "")}/${bucket}/${key}`
-    : `https://${bucket}.s3.${REGION}.amazonaws.com/${key}`;
+  const publicBase = config.s3PublicUrlBase;
+  const publicUrl = publicBase
+    ? `${publicBase.replace(/\/$/, "")}/${key}`
+    : endpoint
+      ? `${endpoint.replace(/\/$/, "")}/${bucket}/${key}`
+      : `https://${bucket}.s3.${REGION}.amazonaws.com/${key}`;
 
   return { url: publicUrl, key };
 }

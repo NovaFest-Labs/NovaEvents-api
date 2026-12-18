@@ -17,6 +17,10 @@ const config = {
     .split(",")
     .map((o) => o.trim())
     .filter(Boolean),
+  // #119: raw TRUST_PROXY value, resolved by lib/trustProxy.ts in index.ts
+  trustProxyRaw: process.env.TRUST_PROXY,
+  // #118: graceful-shutdown drain timeout in ms (default: 30000)
+  shutdownTimeoutMs: Number(process.env.SHUTDOWN_TIMEOUT_MS) || 30_000,
   // The values below are exposed as getters (not snapshots) so tests can stub
   // process.env after this module has been imported.
   // S3-compatible storage config, consumed by src/lib/s3.ts.
@@ -52,6 +56,9 @@ const config = {
   },
   get indexDbPath() {
     return process.env.INDEX_DB_PATH || path.join(process.cwd(), "data", "index.db");
+  },
+  get s3PublicUrlBase() {
+    return process.env.S3_PUBLIC_URL_BASE;
   },
 } as const;
 
