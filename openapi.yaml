@@ -1031,6 +1031,47 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/organizers/{address}/events:
+    parameters:
+      - name: address
+        in: path
+        required: true
+        description: Organizer's Stellar public key (`G...`)
+        schema:
+          type: string
+          pattern: "^G[A-Z2-7]{55}$"
+    get:
+      tags: [events]
+      summary: List organizer event IDs by status
+      operationId: getOrganizerEventsByStatus
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [Active, Ended, Cancelled]
+      responses:
+        "200":
+          description: Matching event IDs for the organizer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organizer, status, event_ids]
+                properties:
+                  organizer: { type: string }
+                  status: { type: string }
+                  event_ids: { type: array, items: { type: integer } }
+        "400":
+          description: Invalid organizer address or status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   parameters:
     EventId:

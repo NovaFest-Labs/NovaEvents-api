@@ -1,6 +1,7 @@
 import crypto from "crypto";
-import { uploadToS3, UploadResult } from "../lib/s3";
-import { setEventImageUrl } from "../lib/imageStore";
+import { uploadToS3, deleteFromS3, UploadResult } from "../lib/s3";
+import { getEventImageUrl, setEventImageUrl } from "../lib/imageStore";
+import { logger } from "../lib/logger";
 import { getEventById } from "./eventsService";
 
 /** Maximum accepted file size: 5 MB */
@@ -67,12 +68,33 @@ export async function uploadEventImage(
 
   const result = await uploadToS3(key, file.buffer, file.mimetype);
 
-  // Re-uploading replaces which URL is returned for this event. The old S3
-  // object is intentionally left in place rather than deleted — cleaning up
-  // orphaned objects is left as a follow-up (e.g. a periodic sweep).
+  const previousUrl = getEventImageUrl(eventId);
   setEventImageUrl(eventId, result.url);
+  if (previousUrl) {
+    const oldKey = extractS3Key(previousUrl);
+    if (oldKey) {
+      try {
+        await deleteFromS3(oldKey);
+      } catch (err) {
+        logger.error({ eventId, oldKey, err }, "failed to delete previous S3 image");
+      }
+    }
+  }
 
   return result;
+}
+
+function extractS3Key(url: string): string | null {
+  try {
+    const pathname = new URL(url).pathname.replace(/^\/+/, "");
+    const bucket = process.env.S3_BUCKET_NAME;
+    if (bucket && pathname.startsWith(`${bucket}/`)) {
+      return pathname.slice(bucket.length + 1);
+    }
+    return pathname || null;
+  } catch {
+    return null;
+  }
 }
 
 /**
