@@ -265,6 +265,16 @@ export async function getSponsorShare(
   )) as number;
 }
 
+/** Returns event IDs for an organizer filtered by status. */
+export async function getOrganizerEventsByStatus(
+  organizer: string,
+  status: string
+): Promise<number[]> {
+  return (await simulateContractCall(
+    "get_organizer_events_by_status",
+    Address.fromString(organizer).toScVal(),
+    xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(status)])
+  )) as number[];
 /** Returns remaining ticket availability for a specific event tier. */
 export async function getTierAvailability(eventId: number, tierIndex: number): Promise<number> {
   await getEventById(eventId);

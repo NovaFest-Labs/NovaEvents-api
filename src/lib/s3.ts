@@ -1,4 +1,4 @@
-import { S3Client } from "@aws-sdk/client-s3";
+import { S3Client, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
 import { Readable } from "stream";
 
@@ -73,4 +73,11 @@ export async function uploadToS3(
     : `https://${bucket}.s3.${REGION}.amazonaws.com/${key}`;
 
   return { url: publicUrl, key };
+}
+
+/** Delete an object from S3-compatible storage by key. */
+export async function deleteFromS3(key: string): Promise<void> {
+  const bucket = process.env.S3_BUCKET_NAME!;
+  const client = getS3Client();
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }

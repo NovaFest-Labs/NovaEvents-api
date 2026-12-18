@@ -15,6 +15,7 @@ import {
   getSponsorshipsByEventId,
   getPayoutsByEventId,
   getSponsorShare,
+  getOrganizerEventsByStatus,
   getTierAvailability,
   getEventSummaryById,
   getAllEvents,
@@ -657,5 +658,27 @@ function serializeBigInt(value: unknown): unknown {
   }
   return value;
 }
+
+export const organizersRouter = Router();
+
+// Returns raw event IDs matching the contract's get_organizer_events_by_status shape.
+organizersRouter.get("/:address/events", eventsListLimiter, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const address = String(req.params.address);
+    if (!isValidStellarAddress(address)) {
+      res.status(400).json({ error: "Invalid organizer address" });
+      return;
+    }
+    const statusQuery = typeof req.query.status === "string" ? req.query.status : undefined;
+    const status = statusQuery ? VALID_EVENT_STATUSES.find((s) => s.toLowerCase() === statusQuery.toLowerCase()) : undefined;
+    if (!status) {
+      res.status(400).json({ error: `Invalid status: must be one of ${VALID_EVENT_STATUSES.join(", ")}` });
+      return;
+    }
+    res.json({ organizer: address, status, event_ids: await getOrganizerEventsByStatus(address, status) });
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

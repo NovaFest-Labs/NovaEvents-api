@@ -1,6 +1,7 @@
 import http from 'http';
 import { Application } from 'express';
 import net from 'net';
+import { logger } from './lib/logger';
 
 export interface GracefulOptions {
   server: http.Server;
@@ -32,7 +33,7 @@ export function setupGracefulShutdown(opts: GracefulOptions) {
       released = true;
       activeRequests--;
       const duration = Date.now() - start;
-      console.debug(`[shutdown] request done ${req.method} ${req.url} ${duration}ms, activeRequests=${activeRequests}`);
+      logger.debug({ method: req.method, url: req.url, durationMs: duration, activeRequests }, 'request done');
     };
     res.on('finish', release);
     res.on('close', release);
@@ -47,7 +48,7 @@ export function setupGracefulShutdown(opts: GracefulOptions) {
   let shuttingDown = false;
 
   function log(...args: any[]) {
-    console.info('[graceful-shutdown]', ...args);
+    logger.info(`[graceful-shutdown] ${args.join(' ')}`);
   }
 
   async function doShutdown(signal: string) {
@@ -63,9 +64,9 @@ export function setupGracefulShutdown(opts: GracefulOptions) {
 
     server.close((err?: Error) => {
       if (err) {
-        console.error('[graceful-shutdown] server.close error:', err);
+        logger.error({ err }, '[graceful-shutdown] server.close error');
       } else {
-        console.info('[graceful-shutdown] server.close callback called — server stopped accepting new connections.');
+        logger.info('[graceful-shutdown] server.close callback called — server stopped accepting new connections.');
       }
     });
 
@@ -85,7 +86,7 @@ export function setupGracefulShutdown(opts: GracefulOptions) {
           try {
             socket.destroy();
           } catch (err) {
-            console.error('[graceful-shutdown] error destroying socket', err);
+            logger.error({ err }, '[graceful-shutdown] error destroying socket');
           }
         }
         finishShutdown(1);
@@ -102,7 +103,7 @@ export function setupGracefulShutdown(opts: GracefulOptions) {
           try {
             onShutdown();
           } catch (err) {
-            console.error('[graceful-shutdown] onShutdown hook error', err);
+            logger.error({ err }, '[graceful-shutdown] onShutdown hook error');
           }
         }
         log('shutdown complete. Exiting with code', exitCode);
@@ -119,12 +120,13 @@ export function setupGracefulShutdown(opts: GracefulOptions) {
 
   // Optional: treat uncaughtException as fatal and try to shutdown
   process.on('uncaughtException', (err) => {
-    console.error('[graceful-shutdown] uncaughtException', err);
+    logger.error({ err }, '[graceful-shutdown] uncaughtException');
     doShutdown('uncaughtException');
   });
 
   process.on('unhandledRejection', (reason) => {
-    console.error('[graceful-shutdown] unhandledRejection', reason);
+    logger.error({ reason }, '[graceful-shutdown] unhandledRejection');
+    doShutdown('unhandledRejection');
   });
   
   return {

@@ -6,7 +6,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import config from "./lib/config";
-import eventsRouter from "./routes/events";
+import eventsRouter, { organizersRouter } from "./routes/events";
 import adminRouter from "./routes/admin";
 import docsRouter from "./routes/docs";
 import metricsRouter from "./routes/metrics";
@@ -107,6 +107,7 @@ app.use(metricsCollector);
 
 app.use("/api/admin", adminRouter);
 app.use("/api/events", eventsRouter);
+app.use("/api/organizers", organizersRouter);
 app.use("/api/docs", docsRouter);
 app.use("/api/metrics", metricsRouter);
 app.use(errorHandler);
