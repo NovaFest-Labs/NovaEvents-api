@@ -3,6 +3,8 @@
  * Uses fetch directly rather than pulling in the Resend SDK, since sending a
  * single transactional email doesn't need it.
  */
+import config from "./config";
+
 export interface SendEmailParams {
   to: string;
   subject: string;
@@ -17,8 +19,8 @@ export class EmailSendError extends Error {
 }
 
 export async function sendEmail(params: SendEmailParams): Promise<{ id: string }> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM_ADDRESS;
+  const apiKey = config.resendApiKey;
+  const from = config.emailFromAddress;
 
   if (!apiKey || !from) {
     throw new EmailSendError(

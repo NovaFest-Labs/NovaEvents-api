@@ -119,7 +119,6 @@ const server = http.createServer(app);
 
 setupGracefulShutdown({
   server,
-  app,
   timeoutMs: Number(process.env.SHUTDOWN_TIMEOUT_MS) || 30_000,
   onShutdown: stopIndexer,
 });

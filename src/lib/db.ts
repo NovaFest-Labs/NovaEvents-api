@@ -1,11 +1,13 @@
 import Database from "better-sqlite3";
 import fs from "fs";
 import path from "path";
+import config from "./config";
 
 // Resolved lazily (not at module load) so tests can point it at a temp
 // path via INDEX_DB_PATH before the connection is first opened.
+// config.indexDbPath is a getter, so the env var is still read at call time.
 function dbPath(): string {
-  return process.env.INDEX_DB_PATH || path.join(process.cwd(), "data", "index.db");
+  return config.indexDbPath;
 }
 
 let db: Database.Database | null = null;
