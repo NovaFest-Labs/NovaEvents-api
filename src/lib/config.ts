@@ -1,3 +1,4 @@
+import path from "path";
 import { Networks } from "@stellar/stellar-sdk";
 
 const config = {
@@ -20,6 +21,45 @@ const config = {
   trustProxyRaw: process.env.TRUST_PROXY,
   // #118: graceful-shutdown drain timeout in ms (default: 30000)
   shutdownTimeoutMs: Number(process.env.SHUTDOWN_TIMEOUT_MS) || 30_000,
+  // The values below are exposed as getters (not snapshots) so tests can stub
+  // process.env after this module has been imported.
+  // S3-compatible storage config, consumed by src/lib/s3.ts.
+  get s3Region() {
+    return process.env.S3_REGION ?? "auto";
+  },
+  get s3Endpoint() {
+    return process.env.S3_ENDPOINT;
+  },
+  get s3AccessKeyId() {
+    return process.env.S3_ACCESS_KEY_ID;
+  },
+  get s3SecretAccessKey() {
+    return process.env.S3_SECRET_ACCESS_KEY;
+  },
+  get s3BucketName() {
+    return process.env.S3_BUCKET_NAME;
+  },
+  // Transactional email config, consumed by src/lib/email.ts.
+  get resendApiKey() {
+    return process.env.RESEND_API_KEY;
+  },
+  get emailFromAddress() {
+    return process.env.EMAIL_FROM_ADDRESS;
+  },
+  // Indexer config, consumed by src/services/indexer.ts and src/lib/db.ts.
+  get indexSyncIntervalMs() {
+    return Number(process.env.INDEX_SYNC_INTERVAL_MS) || 30000;
+  },
+  get indexerDisabled() {
+    const v = process.env.INDEXER_DISABLED;
+    return v === "1" || v?.toLowerCase() === "true";
+  },
+  get indexDbPath() {
+    return process.env.INDEX_DB_PATH || path.join(process.cwd(), "data", "index.db");
+  },
+  get s3PublicUrlBase() {
+    return process.env.S3_PUBLIC_URL_BASE;
+  },
 } as const;
 
 export default config;

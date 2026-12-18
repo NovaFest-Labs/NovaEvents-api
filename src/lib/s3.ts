@@ -1,6 +1,7 @@
 import { S3Client, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
 import { Readable } from "stream";
+import config from "./config";
 
 /**
  * Lazily-created S3 client.
@@ -8,24 +9,24 @@ import { Readable } from "stream";
  * by setting S3_ENDPOINT to the provider's endpoint URL.
  */
 
-// Read S3_REGION once so the client and the public URL builder always use the
+// Read the region once so the client and the public URL builder always use the
 // same value. Defaults to "auto" (the R2/S3-compatible convention documented
 // in .env.example); set S3_REGION to your bucket's region when targeting AWS.
-const REGION = process.env.S3_REGION ?? "auto";
+const REGION = config.s3Region;
 
 let _client: S3Client | null = null;
 
 export function getS3Client(): S3Client {
   if (_client) return _client;
 
-  const endpoint = process.env.S3_ENDPOINT; // optional — leave unset for AWS
+  const endpoint = config.s3Endpoint; // optional — leave unset for AWS
 
   _client = new S3Client({
     region: REGION,
     ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
     credentials: {
-      accessKeyId: process.env.S3_ACCESS_KEY_ID!,
-      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY!,
+      accessKeyId: config.s3AccessKeyId!,
+      secretAccessKey: config.s3SecretAccessKey!,
     },
   });
 
@@ -49,7 +50,7 @@ export async function uploadToS3(
   body: Buffer | Readable,
   mimeType: string
 ): Promise<UploadResult> {
-  const bucket = process.env.S3_BUCKET_NAME!;
+  const bucket = config.s3BucketName!;
   const client = getS3Client();
 
   const upload = new Upload({
@@ -71,8 +72,8 @@ export async function uploadToS3(
   // *.r2.cloudflarestorage.com) are not publicly reachable, so R2 requires
   // a separate public bucket domain (r2.dev subdomain or custom domain).
   // Set it to that domain's base URL; objects are served at <base>/<key>.
-  const endpoint = process.env.S3_ENDPOINT;
-  const publicBase = process.env.S3_PUBLIC_URL_BASE;
+  const endpoint = config.s3Endpoint;
+  const publicBase = config.s3PublicUrlBase;
   const publicUrl = publicBase
     ? `${publicBase.replace(/\/$/, "")}/${key}`
     : endpoint
@@ -84,7 +85,7 @@ export async function uploadToS3(
 
 /** Delete an object from S3-compatible storage by key. */
 export async function deleteFromS3(key: string): Promise<void> {
-  const bucket = process.env.S3_BUCKET_NAME!;
+  const bucket = config.s3BucketName!;
   const client = getS3Client();
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }

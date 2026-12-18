@@ -39,7 +39,7 @@ describe("setupGracefulShutdown", () => {
 
     const app = express();
     server = http.createServer(app);
-    const tracker = setupGracefulShutdown({ server, app });
+    const tracker = setupGracefulShutdown({ server });
 
     let releaseSlow!: () => void;
     const slowGate = new Promise<void>((r) => (releaseSlow = r));
@@ -99,7 +99,7 @@ describe("setupGracefulShutdown", () => {
     });
 
     server = http.createServer(app);
-    const tracker = setupGracefulShutdown({ server, app });
+    const tracker = setupGracefulShutdown({ server });
 
     await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
     const { port } = server.address() as AddressInfo;

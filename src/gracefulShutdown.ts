@@ -1,11 +1,9 @@
 import http from 'http';
-import { Application } from 'express';
 import net from 'net';
 import { logger } from './lib/logger';
 
 export interface GracefulOptions {
   server: http.Server;
-  app: Application;
   timeoutMs?: number;
   onShutdown?: () => void;
 }

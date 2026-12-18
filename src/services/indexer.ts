@@ -3,8 +3,9 @@ import { xdr } from "@stellar/stellar-sdk";
 import { simulateContractCall } from "../lib/stellar";
 import { logger } from "../lib/logger";
 import type Database from "better-sqlite3";
+import config from "../lib/config";
 
-const DEFAULT_INTERVAL = Number(process.env.INDEX_SYNC_INTERVAL_MS) || 30000;
+const DEFAULT_INTERVAL = config.indexSyncIntervalMs;
 
 /** Timestamp (ms since epoch) of the last successful runIndexOnce() completion, or null if never run. */
 let lastSyncedAt: number | null = null;
@@ -61,7 +62,7 @@ export async function runIndexOnce(): Promise<void> {
 let intervalHandle: NodeJS.Timeout | null = null;
 
 export function startIndexer(): void {
-  if (process.env.INDEXER_DISABLED && (process.env.INDEXER_DISABLED === "1" || process.env.INDEXER_DISABLED.toLowerCase() === "true")) {
+  if (config.indexerDisabled) {
     logger.info("indexer disabled by INDEXER_DISABLED");
     return;
   }

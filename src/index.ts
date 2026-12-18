@@ -119,7 +119,6 @@ const server = http.createServer(app);
 
 setupGracefulShutdown({
   server,
-  app,
   timeoutMs: config.shutdownTimeoutMs,
   onShutdown: stopIndexer,
 });
