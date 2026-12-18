@@ -442,6 +442,26 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/events/{id}/tiers/{tierIndex}/availability:
+    parameters:
+      - $ref: "#/components/parameters/EventId"
+      - { name: tierIndex, in: path, required: true, schema: { type: integer, minimum: 0 } }
+    get:
+      tags: [events]
+      summary: Get remaining ticket availability for a tier
+      operationId: getTierAvailability
+      responses:
+        "200":
+          description: Remaining tier availability
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { event_id: { type: integer }, tier_index: { type: integer }, availability: { type: integer } }
+        "400": { $ref: "#/components/responses/InvalidEventId" }
+        "404": { description: Event or tier not found }
+        "500": { $ref: "#/components/responses/InternalError" }
+
   /api/events/{id}/ticket-count:
     parameters:
       - $ref: "#/components/parameters/EventId"
