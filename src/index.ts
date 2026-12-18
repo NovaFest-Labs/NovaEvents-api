@@ -42,7 +42,7 @@ const PORT = process.env.PORT || 3001;
 // Without this, req.ip (and every rate limiter keyed on it) resolves to
 // the reverse proxy's own address for every request, since Express
 // ignores X-Forwarded-For by default. See lib/trustProxy.ts.
-app.set("trust proxy", resolveTrustProxy(process.env.TRUST_PROXY));
+app.set("trust proxy", resolveTrustProxy(config.trustProxyRaw));
 
 app.use(helmet());
 
@@ -78,8 +78,8 @@ app.get("/health", async (_req, res) => {
   const staticFields = {
     version: process.env.npm_package_version ?? "unknown",
     uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
-    network: process.env.STELLAR_RPC_URL,
-    contractId: process.env.NOVA_EVENTS_CONTRACT_ID,
+    network: config.stellarRpcUrl,
+    contractId: config.contractId,
   };
 
   const rpcReachable = await checkRpcHealth(rpcServer, RPC_HEALTH_TIMEOUT_MS);
@@ -120,7 +120,7 @@ const server = http.createServer(app);
 setupGracefulShutdown({
   server,
   app,
-  timeoutMs: Number(process.env.SHUTDOWN_TIMEOUT_MS) || 30_000,
+  timeoutMs: config.shutdownTimeoutMs,
   onShutdown: stopIndexer,
 });
 

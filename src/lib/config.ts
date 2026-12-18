@@ -16,6 +16,10 @@ const config = {
     .split(",")
     .map((o) => o.trim())
     .filter(Boolean),
+  // #119: raw TRUST_PROXY value, resolved by lib/trustProxy.ts in index.ts
+  trustProxyRaw: process.env.TRUST_PROXY,
+  // #118: graceful-shutdown drain timeout in ms (default: 30000)
+  shutdownTimeoutMs: Number(process.env.SHUTDOWN_TIMEOUT_MS) || 30_000,
 } as const;
 
 export default config;

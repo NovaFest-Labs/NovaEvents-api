@@ -12,7 +12,7 @@
  * This lets us verify that /health always returns 200 even after the limit
  * has been exhausted, without touching process.env or the real DB/RPC.
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import express from "express";
 import request from "supertest";
 import { globalLimiter } from "../middleware/rateLimiter";
@@ -29,11 +29,16 @@ function buildApp(lastSyncedAt: number | null = null) {
   const app = express();
 
   // /health comes BEFORE the global limiter — mirrors src/index.ts
-  app.get("/health", (_req, res) => {
+  app.get("/health", async (_req, res) => {
+    // Imported per-request so tests can stub env vars and vi.resetModules()
+    // before the handler runs; mirrors src/index.ts reading config.*.
+    const config = (await import("../lib/config")).default;
     const ts = getLastSyncedAt();
     res.json({
       status: "ok",
       indexer_last_synced_at: ts !== null ? new Date(ts).toISOString() : null,
+      network: config.stellarRpcUrl,
+      contractId: config.contractId,
     });
   });
 
@@ -94,5 +99,29 @@ describe("GET /health — indexer_last_synced_at field", () => {
     const app2 = buildApp(t2);
     const res2 = await request(app2).get("/health");
     expect(res2.body.indexer_last_synced_at).toBe(new Date(t2).toISOString());
+  });
+});
+
+describe("GET /health — configured env fields", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("reflects STELLAR_RPC_URL and NOVA_EVENTS_CONTRACT_ID via config", async () => {
+    vi.stubEnv("STELLAR_RPC_URL", "https://soroban-testnet.stellar.org");
+    vi.stubEnv(
+      "NOVA_EVENTS_CONTRACT_ID",
+      "CABTSQOXHOOAFFWBPDIXAPAL7KKV76WFL3WLGBUH6SLJ7R2BO5YNWKFU"
+    );
+    vi.resetModules();
+
+    const app = buildApp();
+    const res = await request(app).get("/health");
+
+    expect(res.status).toBe(200);
+    expect(res.body.network).toBe("https://soroban-testnet.stellar.org");
+    expect(res.body.contractId).toBe(
+      "CABTSQOXHOOAFFWBPDIXAPAL7KKV76WFL3WLGBUH6SLJ7R2BO5YNWKFU"
+    );
   });
 });

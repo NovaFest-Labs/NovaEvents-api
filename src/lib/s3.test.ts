@@ -27,6 +27,7 @@ vi.mock("@aws-sdk/lib-storage", () => ({
 const S3_ENV_KEYS = [
   "S3_REGION",
   "S3_ENDPOINT",
+  "S3_PUBLIC_URL_BASE",
   "S3_BUCKET_NAME",
   "S3_ACCESS_KEY_ID",
   "S3_SECRET_ACCESS_KEY",
@@ -114,6 +115,24 @@ describe("s3 region handling", () => {
     expect(result.url).toBe(
       "https://abc123.r2.cloudflarestorage.com/novaevents-images/events/1/cover.png"
     );
+  });
+
+  it("prefers S3_PUBLIC_URL_BASE over S3_ENDPOINT for the public URL", async () => {
+    const { uploadToS3 } = await loadS3WithEnv({
+      S3_ENDPOINT: "https://abc123.r2.cloudflarestorage.com",
+      S3_PUBLIC_URL_BASE: "https://pub-xyz.r2.dev/",
+      S3_BUCKET_NAME: "novaevents-images",
+      S3_ACCESS_KEY_ID: "test-access-key",
+      S3_SECRET_ACCESS_KEY: "test-secret-key",
+    });
+
+    const result = await uploadToS3(
+      "events/1/cover.png",
+      Buffer.from("x"),
+      "image/png"
+    );
+
+    expect(result.url).toBe("https://pub-xyz.r2.dev/events/1/cover.png");
   });
 
   it("uploads to the configured bucket", async () => {
