@@ -275,6 +275,8 @@ export async function getOrganizerEventsByStatus(
     Address.fromString(organizer).toScVal(),
     xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(status)])
   )) as number[];
+}
+
 /** Returns remaining ticket availability for a specific event tier. */
 export async function getTierAvailability(eventId: number, tierIndex: number): Promise<number> {
   await getEventById(eventId);
