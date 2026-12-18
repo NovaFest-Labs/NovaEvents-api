@@ -25,7 +25,12 @@ vi.mock("./config", () => ({
 }));
 
 // ── shared mock for simulateTransaction so we can control it per-test ─────────
-const mockSimulateTransaction = vi.fn();
+// vi.hoisted: vi.mock factories below are hoisted above regular imports and
+// const declarations, so a plain `const mockSimulateTransaction = vi.fn()`
+// would still be in the temporal dead zone when the hoisted factory runs.
+const { mockSimulateTransaction } = vi.hoisted(() => ({
+  mockSimulateTransaction: vi.fn(),
+}));
 
 vi.mock("@stellar/stellar-sdk", () => {
   class FakeServer {
