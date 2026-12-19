@@ -9,6 +9,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
 
+const { passThroughLimiter } = vi.hoisted(() => ({
+  passThroughLimiter: (...args: unknown[]) => {
+    const next = args[2];
+    if (typeof next === "function") next();
+  },
+}));
+
+vi.mock("../middleware/rateLimiter", () => ({
+  eventsListLimiter: passThroughLimiter,
+  notifyLimiter: passThroughLimiter,
+}));
+
 vi.mock("../services/eventsService", () => ({
   getAllEvents: vi.fn(),
   getIndexedEvents: vi.fn(),
@@ -140,7 +152,7 @@ describe("GET /api/events", () => {
       { id: 1, name: "Ended Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Ended"], tiers: [] },
       { id: 2, name: "Cancelled Event", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: "GORG", status: ["Cancelled"], tiers: [] },
     ];
-    mockGetIndexedEvents.mockReturnValue({ events, newestUpdatedAt: Date.now() });
+    mockGetIndexedEvents.mockReturnValue({ events: [events[1]], newestUpdatedAt: Date.now() });
 
     const res = await request(buildApp()).get("/api/events?status=Ended");
 
@@ -178,7 +190,7 @@ describe("GET /api/events", () => {
       { id: 1, name: "Wrong organizer", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: ORG2, status: ["Active"], tiers: [] },
       { id: 2, name: "Wrong status", venue: "Hall", date_unix: 1_800_000_000n, funding_goal: 100n, balance: 0n, organizer: ORG1, status: ["Ended"], tiers: [] },
     ];
-    mockGetIndexedEvents.mockReturnValue({ events, newestUpdatedAt: Date.now() });
+    mockGetIndexedEvents.mockReturnValue({ events: [events[0]], newestUpdatedAt: Date.now() });
 
     const res = await request(buildApp()).get(
       `/api/events?status=Active&organizer=${ORG1}`

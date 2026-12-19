@@ -802,6 +802,9 @@ paths:
         Compute `HMAC-SHA256(secret, raw_body)` and compare (constant-time)
         to verify the payload was not tampered with.
 
+        The URL must use HTTPS and resolve only to public IP addresses.
+        Redirects are not followed.
+
         Delivery is best-effort — a failed webhook call never affects the
         notify endpoint's `202` response.
 

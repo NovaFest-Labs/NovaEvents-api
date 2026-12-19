@@ -31,6 +31,7 @@ import { logger } from "../lib/logger";
 import { lookupIdempotencyKey, storeIdempotencyKey } from "../lib/idempotency";
 import {
   registerWebhook,
+  WebhookUrlValidationError,
   getWebhook,
   deleteWebhook,
   deliverWebhook,
@@ -132,14 +133,14 @@ router.get("/", eventsListLimiter, async (req: Request, res: Response, next: Nex
         events = await getAllEvents();
       } else {
         // SQL already applied the filters, no JS filter needed below
-        // TODO: switch to indexed-cache updated_at filtering once cache read path is wired through
-        let summaries = indexedEvents.map(toEventSummary);
+        let filteredEvents = indexedEvents;
         if (updatedSince !== undefined) {
-          summaries = summaries.filter((e) => {
-            const ua = (e as Record<string, unknown>).updated_at;
+          filteredEvents = filteredEvents.filter((event) => {
+            const ua = (event as Record<string, unknown>).updated_at;
             return typeof ua === "number" && ua > updatedSince!;
           });
         }
+        const summaries = filteredEvents.map(toEventSummary);
         const total = summaries.length;
         const page = summaries.slice(offset, offset + limit);
         res.json(serializeBigInt({ events: page, total }));
@@ -464,7 +465,7 @@ router.post(
   verifyOrganizer,
   async (req: Request, res: Response, next: NextFunction) => {
     const url = req.body?.url;
-    if (typeof url !== "string" || !url.startsWith("https://")) {
+    if (typeof url !== "string") {
       res
         .status(400)
         .json({ error: "a valid HTTPS URL is required in the 'url' field" });
@@ -472,10 +473,14 @@ router.post(
     }
     try {
       const id = Number(req.params.id);
-      const { secret } = registerWebhook(id, url);
+      const { secret } = await registerWebhook(id, url);
       res.status(201).json({ secret });
     } catch (err) {
-      next(err);
+      if (err instanceof WebhookUrlValidationError) {
+        res.status(400).json({ error: err.message });
+      } else {
+        next(err);
+      }
     }
   }
 );
