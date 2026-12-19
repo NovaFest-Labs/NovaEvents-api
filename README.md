@@ -50,6 +50,15 @@ The API runs a background indexer that polls the on-chain contract and writes a 
 
 > **Note:** `GET /api/events` currently queries the contract directly (via parallel RPC calls) and does **not** read from the SQLite index. The index is written by the background indexer but is not yet wired into any read path. This means list responses always reflect live on-chain state at the cost of N+1 RPC calls per request.
 
+Event cover-image URLs are also stored in the `event_images` table in this
+SQLite database. Multiple API instances can safely update image URLs when they
+share the same database on a filesystem that supports SQLite locking. Avoid
+sharing the database over network filesystems without reliable SQLite locking.
+Existing `data/event-images.json` files are imported on first access.
+
+The CI workflow runs the test suite with V8 coverage and uploads the HTML and
+machine-readable coverage reports as the `test-coverage` artifact on each run.
+
 Configuration
 
 | Variable | Default | Description |

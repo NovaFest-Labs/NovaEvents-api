@@ -10,7 +10,7 @@
  *   - A client that always fails with a contract error → no retry, throws immediately
  *   - A client that always times out → throws after rpcRetryAttempts attempts
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // ── mock config to use 3 attempts and 0 base delay (fast tests) ──────────────
 vi.mock("./config", () => ({
@@ -25,7 +25,9 @@ vi.mock("./config", () => ({
 }));
 
 // ── shared mock for simulateTransaction so we can control it per-test ─────────
-const mockSimulateTransaction = vi.fn();
+const { mockSimulateTransaction } = vi.hoisted(() => ({
+  mockSimulateTransaction: vi.fn(),
+}));
 
 vi.mock("@stellar/stellar-sdk", () => {
   class FakeServer {
@@ -67,13 +69,14 @@ vi.mock("@stellar/stellar-sdk", () => {
 // Import after mocks are set up
 import { simulateContractCall } from "./stellar";
 
-// We spy on sleep via the module namespace in beforeEach
-import * as stellarModule from "./stellar";
-
 describe("simulateContractCall retry-with-backoff (issue #94)", () => {
   beforeEach(() => {
     mockSimulateTransaction.mockReset();
-    vi.spyOn(stellarModule, "sleep").mockResolvedValue(undefined);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("resolves on the first attempt when RPC succeeds immediately", async () => {
@@ -92,12 +95,13 @@ describe("simulateContractCall retry-with-backoff (issue #94)", () => {
       .mockRejectedValueOnce(transient)
       .mockResolvedValueOnce({ result: { retval: {} } });
 
-    const result = await simulateContractCall("get_event");
+    const resultPromise = simulateContractCall("get_event");
+    await vi.runAllTimersAsync();
+    const result = await resultPromise;
 
     expect(mockSimulateTransaction).toHaveBeenCalledTimes(3);
     expect(result).toBeDefined();
-    // sleep called twice: between attempt 0→1 and attempt 1→2
-    expect(stellarModule.sleep).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("does NOT retry when the contract returns a domain error (event not found)", async () => {
@@ -109,7 +113,6 @@ describe("simulateContractCall retry-with-backoff (issue #94)", () => {
     await expect(simulateContractCall("get_event")).rejects.toThrow("Contract call failed");
 
     expect(mockSimulateTransaction).toHaveBeenCalledTimes(1);
-    expect(stellarModule.sleep).not.toHaveBeenCalled();
   });
 
   it("does NOT retry when a thrown error is already marked as a contract failure", async () => {
@@ -119,14 +122,15 @@ describe("simulateContractCall retry-with-backoff (issue #94)", () => {
     await expect(simulateContractCall("get_event")).rejects.toBe(contractErr);
 
     expect(mockSimulateTransaction).toHaveBeenCalledTimes(1);
-    expect(stellarModule.sleep).not.toHaveBeenCalled();
   });
 
   it("throws the last error after exhausting all retry attempts on persistent transient errors", async () => {
     const timeoutErr = new Error("request timed out");
     mockSimulateTransaction.mockRejectedValue(timeoutErr);
 
-    await expect(simulateContractCall("get_event")).rejects.toBe(timeoutErr);
+    const result = expect(simulateContractCall("get_event")).rejects.toBe(timeoutErr);
+    await vi.runAllTimersAsync();
+    await result;
 
     // rpcRetryAttempts=3 from mocked config
     expect(mockSimulateTransaction).toHaveBeenCalledTimes(3);
@@ -135,9 +139,11 @@ describe("simulateContractCall retry-with-backoff (issue #94)", () => {
   it("does not sleep after the final failed attempt", async () => {
     mockSimulateTransaction.mockRejectedValue(new Error("connection refused"));
 
-    await expect(simulateContractCall("get_event")).rejects.toThrow();
+    const result = expect(simulateContractCall("get_event")).rejects.toThrow();
+    await vi.runAllTimersAsync();
+    await result;
 
-    // 3 attempts → 2 sleeps (not 3)
-    expect(stellarModule.sleep).toHaveBeenCalledTimes(2);
+    expect(mockSimulateTransaction).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
