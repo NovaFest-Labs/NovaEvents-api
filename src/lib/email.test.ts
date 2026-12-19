@@ -23,6 +23,23 @@ describe("sendEmail", () => {
     ).rejects.toBeInstanceOf(EmailSendError);
   });
 
+  it("throws EmailSendError with a clear message when EMAIL_FROM_ADDRESS is not configured", async () => {
+    delete process.env.EMAIL_FROM_ADDRESS;
+
+    await expect(
+      sendEmail({ to: "a@b.com", subject: "hi", html: "<p>hi</p>" })
+    ).rejects.toThrow("Email is not configured");
+  });
+
+  it("throws EmailSendError with a clear message when both email vars are missing", async () => {
+    delete process.env.RESEND_API_KEY;
+    delete process.env.EMAIL_FROM_ADDRESS;
+
+    const err = await sendEmail({ to: "a@b.com", subject: "hi", html: "<p>hi</p>" }).catch((e) => e);
+    expect(err).toBeInstanceOf(EmailSendError);
+    expect(err.message).toMatch(/Email is not configured/);
+  });
+
   it("throws EmailSendError when the Resend API responds with an error", async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,
