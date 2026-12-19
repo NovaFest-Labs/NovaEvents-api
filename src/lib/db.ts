@@ -74,6 +74,13 @@ function openDb(): Database.Database {
       ON idempotency_keys (created_at);
   `);
 
+  instance.exec(`
+    CREATE TABLE IF NOT EXISTS event_images (
+      event_id INTEGER PRIMARY KEY,
+      image_url TEXT NOT NULL
+    );
+  `);
+
   return instance;
 }
 
