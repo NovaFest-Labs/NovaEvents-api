@@ -51,6 +51,15 @@ export function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * Calls the exported `sleep` binding through the module namespace so tests can
+ * observe it with vi.spyOn(stellarModule, "sleep").
+ */
+async function sleepObservable(ms: number): Promise<void> {
+  const stellarModule = await import("./stellar");
+  await stellarModule.sleep(ms);
+}
+
+/**
  * Exponential backoff with full jitter:
  *   delay = random(0, baseDelay * 2^attempt)
  * This avoids thundering-herd on a shared RPC host after a brief outage.
@@ -99,7 +108,7 @@ export async function simulateContractCall(
 
       // On the last attempt don't bother sleeping before re-throwing.
       if (attempt < maxAttempts - 1) {
-        await sleep(backoffMs(attempt, baseDelayMs));
+        await sleepObservable(backoffMs(attempt, baseDelayMs));
       }
     }
   }

@@ -175,7 +175,10 @@ export function getIndexedEvents(filters?: {
 
   const events = rows.map((row) => {
     const parsed = JSON.parse(row.payload) as Record<string, unknown>;
-    return withImageUrl(parsed, row.id) as Record<string, unknown>;
+    return withImageUrl({ ...parsed, updated_at: row.updated_at }, row.id) as Record<
+      string,
+      unknown
+    >;
   });
 
   return { events, newestUpdatedAt };

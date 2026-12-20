@@ -67,6 +67,7 @@ function openDb(): Database.Database {
       event_id INTEGER NOT NULL,
       ticket_id INTEGER NOT NULL,
       response_body TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'completed',
       created_at INTEGER NOT NULL,
       PRIMARY KEY (idempotency_key, event_id, ticket_id)
     );
@@ -79,6 +80,26 @@ function openDb(): Database.Database {
       event_id INTEGER PRIMARY KEY,
       image_url TEXT NOT NULL
     );
+  `);
+
+  const idempotencyColumns = instance
+    .prepare("PRAGMA table_info(idempotency_keys)")
+    .all() as Array<{ name: string }>;
+  if (!idempotencyColumns.some((c) => c.name === "status")) {
+    instance.exec("ALTER TABLE idempotency_keys ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'");
+  }
+
+  // #131: signed challenges are single-use. Entries are pruned after the
+  // signature freshness window so a spent challenge can't live forever.
+  instance.exec(`
+    CREATE TABLE IF NOT EXISTS consumed_challenges (
+      address TEXT NOT NULL,
+      message TEXT NOT NULL,
+      consumed_at INTEGER NOT NULL,
+      PRIMARY KEY (address, message)
+    );
+    CREATE INDEX IF NOT EXISTS idx_consumed_challenges_consumed_at
+      ON consumed_challenges (consumed_at);
   `);
 
   return instance;

@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { getEventOrganizerById } from "../services/eventsService";
 import { SIGNATURE_MAX_AGE_MS, verifyEd25519Signature } from "../lib/signatureAuth";
+import { consumeSignedChallenge } from "../lib/challengeReplay";
 
 export class OrganizerAuthError extends Error {
   status: number;
@@ -62,6 +63,10 @@ export async function verifyOrganizer(
     const message = buildUploadChallengeMessage(eventId, timestamp);
     if (!verifyEd25519Signature(address, message, signature)) {
       throw new OrganizerAuthError("Invalid organizer signature.", 403);
+    }
+
+    if (!consumeSignedChallenge(address, message)) {
+      throw new OrganizerAuthError("Signature challenge has already been used.");
     }
 
     next();

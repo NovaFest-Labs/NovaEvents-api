@@ -28,7 +28,7 @@ import {
 } from "../services/imageService";
 import { sendTicketPurchaseConfirmation } from "../services/notificationService";
 import { logger } from "../lib/logger";
-import { lookupIdempotencyKey, storeIdempotencyKey } from "../lib/idempotency";
+import { withIdempotencyKey } from "../lib/idempotency";
 import {
   registerWebhook,
   WebhookUrlValidationError,
@@ -132,7 +132,9 @@ router.get("/", eventsListLimiter, async (req: Request, res: Response, next: Nex
         // Index is empty or stale — fall back to live contract queries
         events = await getAllEvents();
       } else {
-        // SQL already applied the filters, no JS filter needed below
+        // SQL already applied the organizer/status filters; only the
+        // updated_since cursor still needs a pass over the raw rows so it can
+        // read updated_at before toEventSummary() maps them.
         let filteredEvents = indexedEvents;
         if (updatedSince !== undefined) {
           filteredEvents = filteredEvents.filter((event) => {
@@ -409,36 +411,34 @@ router.post(
     try {
       const id = Number(req.params.id);
 
-      // #98: return the cached response if the same key was already processed.
-      if (idempotencyKey) {
-        const cached = lookupIdempotencyKey(idempotencyKey, id, ticketId);
-        if (cached) {
-          res.status(202).json(JSON.parse(cached.response_body));
-          return;
-        }
-      }
-
-      const result = await sendTicketPurchaseConfirmation(id, ticketId, email);
-
-      // Persist the key so retries within 24 h get the same response.
-      if (idempotencyKey) {
-        storeIdempotencyKey(idempotencyKey, id, ticketId, result);
-      }
+      // #98/#129: claim the key atomically before sending so overlapping
+      // retries share one send instead of racing through check-then-store.
+      let performedSend = false;
+      const sendConfirmation = () => {
+        performedSend = true;
+        return sendTicketPurchaseConfirmation(id, ticketId, email);
+      };
+      const result = idempotencyKey
+        ? await withIdempotencyKey(idempotencyKey, id, ticketId, sendConfirmation)
+        : await sendConfirmation();
 
       // #97: best-effort webhook delivery — fires and forgets; must never
-      // affect the 202 response or the email flow.
-      const ownerAddress =
-        typeof req.headers["x-owner-address"] === "string"
-          ? req.headers["x-owner-address"]
-          : "";
-      deliverWebhook(id, {
-        event_id: id,
-        ticket_id: ticketId,
-        buyer_address: ownerAddress,
-        timestamp: Date.now(),
-      }).catch(() => {
-        /* already logged inside deliverWebhook */
-      });
+      // affect the 202 response or the email flow. Cached idempotent retries
+      // don't re-trigger it, just like they don't re-send the email.
+      if (performedSend) {
+        const ownerAddress =
+          typeof req.headers["x-owner-address"] === "string"
+            ? req.headers["x-owner-address"]
+            : "";
+        deliverWebhook(id, {
+          event_id: id,
+          ticket_id: ticketId,
+          buyer_address: ownerAddress,
+          timestamp: Date.now(),
+        }).catch(() => {
+          /* already logged inside deliverWebhook */
+        });
+      }
 
       res.status(202).json(result);
     } catch (err) {
@@ -612,6 +612,7 @@ function toEventSummary(raw: unknown): Record<string, unknown> {
     tickets_sold: tiers.reduce((sum, t) => sum + (t.tickets_sold ?? 0), 0),
     organizer: event.organizer,
     status: normalizeStatus(event.status),
+    ...(event.updated_at !== undefined ? { updated_at: event.updated_at } : {}),
   };
 }
 
