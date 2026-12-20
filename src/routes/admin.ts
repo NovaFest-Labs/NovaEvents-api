@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from "express";
 import { getAdmin } from "../services/adminService";
 import { runIndexOnce } from "../services/indexer";
 import { SIGNATURE_MAX_AGE_MS, verifyEd25519Signature } from "../lib/signatureAuth";
+import { consumeSignedChallenge } from "../lib/challengeReplay";
 import { logger } from "../lib/logger";
 
 const router = Router();
@@ -61,6 +62,10 @@ async function verifyAdmin(
     const message = buildReindexChallengeMessage(timestamp);
     if (!verifyEd25519Signature(address, message, signature)) {
       throw new AdminAuthError("Invalid admin signature.", 403);
+    }
+
+    if (!consumeSignedChallenge(address, message)) {
+      throw new AdminAuthError("Signature challenge has already been used.");
     }
 
     next();

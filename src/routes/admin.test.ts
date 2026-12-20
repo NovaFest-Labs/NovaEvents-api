@@ -38,7 +38,9 @@ function buildApp() {
 }
 
 /** Build valid admin auth headers for the reindex endpoint. */
-function adminHeaders(timestamp = Date.now()) {
+let timestampOffset = 0;
+
+function adminHeaders(timestamp = Date.now() + timestampOffset++) {
   const message = buildReindexChallengeMessage(timestamp);
   const signature = ADMIN_KEYPAIR.sign(Buffer.from(message)).toString("base64");
   return {

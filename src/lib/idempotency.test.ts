@@ -22,6 +22,7 @@ import {
   lookupIdempotencyKey,
   storeIdempotencyKey,
   pruneExpiredIdempotencyKeys,
+  withIdempotencyKey,
   IDEMPOTENCY_RETENTION_MS,
 } from "./idempotency";
 
@@ -82,6 +83,40 @@ describe("lookupIdempotencyKey / storeIdempotencyKey (#98)", () => {
 
     const record = lookupIdempotencyKey("key-1", 1, 5);
     expect(JSON.parse(record!.response_body)).toEqual({ delivered: true });
+  });
+});
+
+describe("withIdempotencyKey (#129)", () => {
+  it("shares one operation between concurrent retries of the same key", async () => {
+    const operation = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { delivered: true };
+    });
+
+    const [first, second] = await Promise.all([
+      withIdempotencyKey("race-key", 1, 5, operation),
+      withIdempotencyKey("race-key", 1, 5, operation),
+    ]);
+
+    expect(operation).toHaveBeenCalledOnce();
+    expect(first).toEqual({ delivered: true });
+    expect(second).toEqual({ delivered: true });
+    expect(JSON.parse(lookupIdempotencyKey("race-key", 1, 5)!.response_body)).toEqual({
+      delivered: true,
+    });
+  });
+
+  it("releases the claim when the operation fails so a retry can run", async () => {
+    await expect(
+      withIdempotencyKey("failed-key", 1, 5, async () => {
+        throw new Error("send failed");
+      })
+    ).rejects.toThrow("send failed");
+
+    expect(lookupIdempotencyKey("failed-key", 1, 5)).toBeNull();
+    await expect(
+      withIdempotencyKey("failed-key", 1, 5, async () => ({ delivered: true }))
+    ).resolves.toEqual({ delivered: true });
   });
 });
 

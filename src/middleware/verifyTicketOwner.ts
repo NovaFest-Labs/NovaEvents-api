@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { getTicketById } from "../services/eventsService";
 import { SIGNATURE_MAX_AGE_MS, verifyEd25519Signature } from "../lib/signatureAuth";
+import { consumeSignedChallenge } from "../lib/challengeReplay";
 import { isValidU32Id } from "../lib/validation";
 
 export class TicketOwnerAuthError extends Error {
@@ -78,6 +79,10 @@ export async function verifyTicketOwner(
     const message = buildNotifyChallengeMessage(eventId, ticketId, timestamp);
     if (!verifyEd25519Signature(address, message, signature)) {
       throw new TicketOwnerAuthError("Invalid ticket-owner signature.", 403);
+    }
+
+    if (!consumeSignedChallenge(address, message)) {
+      throw new TicketOwnerAuthError("Signature challenge has already been used.");
     }
 
     next();

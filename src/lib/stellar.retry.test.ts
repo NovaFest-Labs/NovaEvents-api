@@ -67,11 +67,16 @@ vi.mock("@stellar/stellar-sdk", () => {
 });
 
 // Import after mocks are set up
+import * as stellarModule from "./stellar";
 import { simulateContractCall } from "./stellar";
 
 describe("simulateContractCall retry-with-backoff (issue #94)", () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     mockSimulateTransaction.mockReset();
+    // #136: spy on the exported sleep binding. simulateContractCall reaches it
+    // through the module namespace, so this spy observes every backoff delay.
+    vi.spyOn(stellarModule, "sleep");
     vi.useFakeTimers();
   });
 
@@ -101,6 +106,8 @@ describe("simulateContractCall retry-with-backoff (issue #94)", () => {
 
     expect(mockSimulateTransaction).toHaveBeenCalledTimes(3);
     expect(result).toBeDefined();
+    // The backoff delay genuinely runs between the two retries.
+    expect(stellarModule.sleep).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -144,6 +151,8 @@ describe("simulateContractCall retry-with-backoff (issue #94)", () => {
     await result;
 
     expect(mockSimulateTransaction).toHaveBeenCalledTimes(3);
+    // Two retries → two sleeps, and none after the final failed attempt.
+    expect(stellarModule.sleep).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(0);
   });
 });
