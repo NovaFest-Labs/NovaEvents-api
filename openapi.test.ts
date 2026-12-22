@@ -33,6 +33,8 @@ vi.mock("./src/services/eventsService", () => ({
   getPayoutsByEventId: vi.fn(),
   getSponsorShare: vi.fn(),
   getEventSummaryById: vi.fn(),
+  getOrganizerEventsByStatus: vi.fn(),
+  getOrganizerEvents: vi.fn(),
   EventsUnavailableError: class EventsUnavailableError extends Error {},
 }));
 vi.mock("./src/services/notificationService", () => ({
@@ -238,6 +240,17 @@ describe("openapi.yaml documents GET /api/events's organizer validation", () => 
         "paths./api/events.get.responses.400.content.application/json.examples.invalidOrganizer.value.error"
       )
     ).toBe("Invalid organizer address");
+  });
+});
+
+describe("openapi.yaml documents POST /api/events/{id}/webhook's 400 as a validation error (#146)", () => {
+  it("no longer points the 400 response at the InternalError component", () => {
+    expect(
+      get(spec, "paths./api/events/{id}/webhook.post.responses.400.$ref")
+    ).toBeUndefined();
+    expect(
+      get(spec, "paths./api/events/{id}/webhook.post.responses.400.content.application/json.example.error")
+    ).toBe("a valid HTTPS URL is required in the 'url' field");
   });
 });
 
