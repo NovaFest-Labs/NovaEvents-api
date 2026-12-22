@@ -279,6 +279,24 @@ export async function getOrganizerEventsByStatus(
     xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(status)])
   )) as number[];
 }
+
+/**
+ * Returns every event ID an organizer owns across all statuses (issue #143).
+ *
+ * The contract only exposes get_organizer_events_by_status, so an unfiltered
+ * listing fans out to one call per status and merges (and dedupes) the
+ * results, mirroring how the main events list treats status as optional.
+ */
+export async function getOrganizerEvents(
+  organizer: string
+): Promise<number[]> {
+  const perStatus = await Promise.all(
+    (["Active", "Ended", "Cancelled"] as const).map((status) =>
+      getOrganizerEventsByStatus(organizer, status)
+    )
+  );
+  return [...new Set(perStatus.flat())].sort((a, b) => a - b);
+}
 /** Returns remaining ticket availability for a specific event tier. */
 export async function getTierAvailability(eventId: number, tierIndex: number): Promise<number> {
   await getEventById(eventId);

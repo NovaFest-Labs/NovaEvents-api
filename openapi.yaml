@@ -856,7 +856,13 @@ paths:
                     description: Hex-encoded HMAC-SHA256 signing secret
                     example: "a3f1..."
         "400":
-          $ref: "#/components/responses/InternalError"
+          description: Invalid webhook URL — missing url field, non-HTTPS URL, or credentials/hostname validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: "a valid HTTPS URL is required in the 'url' field"
         "401":
           description: Missing or expired organizer auth headers
           content:
@@ -1065,12 +1071,18 @@ paths:
           pattern: "^G[A-Z2-7]{55}$"
     get:
       tags: [events]
-      summary: List organizer event IDs by status
-      operationId: getOrganizerEventsByStatus
+      summary: List organizer event IDs, optionally filtered by status
+      description: |
+        Returns the organizer's event IDs. `status` is optional (#143): when
+        omitted, the IDs for every status (Active, Ended, Cancelled) are
+        merged into a single listing, so a client can fetch all of an
+        organizer's events in one call instead of one request per status.
+      operationId: getOrganizerEvents
       parameters:
         - name: status
           in: query
-          required: true
+          required: false
+          description: Optional status filter; omit to list events of all statuses
           schema:
             type: string
             enum: [Active, Ended, Cancelled]
@@ -1081,10 +1093,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [organizer, status, event_ids]
+                required: [organizer, event_ids]
                 properties:
                   organizer: { type: string }
-                  status: { type: string }
+                  status:
+                    type: string
+                    enum: [Active, Ended, Cancelled]
+                    description: Only present when the status filter was supplied
                   event_ids: { type: array, items: { type: integer } }
         "400":
           description: Invalid organizer address or status

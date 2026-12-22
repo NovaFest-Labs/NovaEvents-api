@@ -16,6 +16,7 @@ import {
   getPayoutsByEventId,
   getSponsorShare,
   getOrganizerEventsByStatus,
+  getOrganizerEvents,
   getTierAvailability,
   getEventSummaryById,
   getAllEvents,
@@ -667,7 +668,10 @@ function serializeBigInt(value: unknown): unknown {
 
 export const organizersRouter = Router();
 
-// Returns raw event IDs matching the contract's get_organizer_events_by_status shape.
+// Returns raw event IDs matching the contract's get_organizer_events_by_status
+// shape. `status` is an optional filter (#143): omitted, it merges the IDs for
+// every status so a client can list all of an organizer's events in one call —
+// the same optionality the main GET /api/events list already gives.
 organizersRouter.get("/:address/events", eventsListLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const address = String(req.params.address);
@@ -677,11 +681,15 @@ organizersRouter.get("/:address/events", eventsListLimiter, async (req: Request,
     }
     const statusQuery = typeof req.query.status === "string" ? req.query.status : undefined;
     const status = statusQuery ? VALID_EVENT_STATUSES.find((s) => s.toLowerCase() === statusQuery.toLowerCase()) : undefined;
-    if (!status) {
+    if (statusQuery !== undefined && status === undefined) {
       res.status(400).json({ error: `Invalid status: must be one of ${VALID_EVENT_STATUSES.join(", ")}` });
       return;
     }
-    res.json({ organizer: address, status, event_ids: await getOrganizerEventsByStatus(address, status) });
+    if (status !== undefined) {
+      res.json({ organizer: address, status, event_ids: await getOrganizerEventsByStatus(address, status) });
+      return;
+    }
+    res.json({ organizer: address, event_ids: await getOrganizerEvents(address) });
   } catch (err) {
     next(err);
   }

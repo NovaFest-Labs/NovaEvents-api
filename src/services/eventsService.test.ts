@@ -14,6 +14,7 @@ import {
   getSponsorShare,
   getAllEvents,
   getEventSummaryById,
+  getOrganizerEvents,
   getIndexedEvents,
   EventNotFoundError,
   TicketNotFoundError,
@@ -569,5 +570,47 @@ describe("getIndexedEvents", () => {
     const { newestUpdatedAt } = getIndexedEvents({ organizer: "ORG1" });
 
     expect(newestUpdatedAt).toBe(9000);
+  });
+});
+
+// Tests for getOrganizerEvents (issue #143 — status-less organizer listing
+// fans out to get_organizer_events_by_status for every status and merges).
+describe("getOrganizerEvents", () => {
+  beforeEach(() => {
+    vi.mocked(simulateContractCall).mockReset();
+  });
+
+  const ORGANIZER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
+
+  it("merges and dedupes event IDs across all statuses", async () => {
+    vi.mocked(simulateContractCall).mockImplementation(async (funcName: string) => {
+      if (funcName !== "get_organizer_events_by_status") {
+        throw new Error(`unexpected contract call: ${funcName}`);
+      }
+      return [0, 2];
+    });
+
+    const ids = await getOrganizerEvents(ORGANIZER);
+
+    expect(ids).toEqual([0, 2]);
+    // One fan-out call per known status.
+    expect(vi.mocked(simulateContractCall)).toHaveBeenCalledTimes(3);
+  });
+
+  it("dedupes IDs reported by more than one status", async () => {
+    let call = 0;
+    vi.mocked(simulateContractCall).mockImplementation(async (funcName: string) => {
+      if (funcName !== "get_organizer_events_by_status") {
+        throw new Error(`unexpected contract call: ${funcName}`);
+      }
+      call += 1;
+      // First status reports an overlap with the other two statuses.
+      return call === 1 ? [1, 2] : [2, 3];
+    });
+
+    const ids = await getOrganizerEvents(ORGANIZER);
+
+    expect(ids).toEqual([1, 2, 3]);
+    expect(call).toBe(3);
   });
 });
